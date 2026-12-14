@@ -1,0 +1,7 @@
+{
+  "id": "demo-t0-001",
+  "hypothesis": "模拟做 T 在还原底仓后，双倍费用下仍优于不操作。",
+  "dataset": "synthetic-t0-v1",
+  "benchmark": "hold",
+  "fee_bps_per_leg": 10
+}
