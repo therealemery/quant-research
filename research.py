@@ -10,7 +10,28 @@ ROOT = Path(__file__).resolve().parent
 DB = ROOT / ".local" / "research.sqlite3"
 
 
-def connect(path=DB):
+TRADES = ((100, 1000, 1010), (-100, 1000, 995))
+BASE = {"id", "hypothesis", "dataset", "benchmark", "fee_bps_per_leg"}
+BUDGET = {"family", "max_trials", "source"}
+
+
+def migrate(db: sqlite3.Connection) -> None:
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version > 1:
+            raise ValueError("Unsupported ledger version")
+        if version == 0:
+            db.execute("""CREATE TABLE families(
+                name TEXT PRIMARY KEY, max_trials INTEGER NOT NULL CHECK(max_trials > 0))""")
+            db.execute("ALTER TABLE specs ADD COLUMN family TEXT REFERENCES families(name)")
+            db.execute("ALTER TABLE trials ADD COLUMN spec_sha256 TEXT")
+            db.execute("ALTER TABLE trials ADD COLUMN data_sha256 TEXT")
+            db.execute("CREATE INDEX trials_by_spec ON trials(spec_id)")
+            db.execute("PRAGMA user_version=1")
+
+
+def connect(path: Path = DB) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
@@ -24,16 +45,26 @@ def connect(path=DB):
         started_at TEXT DEFAULT CURRENT_TIMESTAMP, finished_at TEXT);
     """)
     db.execute("PRAGMA foreign_keys=ON")
+    migrate(db)
     return db
 
 
-def register(db, spec):
-    if not isinstance(spec, dict) or set(spec) != {
-        "id", "hypothesis", "dataset", "benchmark", "fee_bps_per_leg"
-    }:
+def valid_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-z0-9_-]{1,64}", value)
+
+
+def validate(spec):
+    if not isinstance(spec, dict) or set(spec) not in (BASE, BASE | BUDGET):
         raise ValueError("Invalid spec fields")
-    if not isinstance(spec["id"], str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", spec["id"]):
+    if not valid_id(spec["id"]):
         raise ValueError("Invalid ID")
+    if "family" in spec:
+        if not valid_id(spec["family"]) or type(spec["max_trials"]) is not int or not (
+            1 <= spec["max_trials"] <= 2**63 - 1
+        ):
+            raise ValueError("Invalid family or budget")
+        if not isinstance(spec["source"], str) or not spec["source"].strip():
+            raise ValueError("Missing source")
     if not isinstance(spec["hypothesis"], str) or not spec["hypothesis"].strip():
         raise ValueError("Missing hypothesis")
     if spec["dataset"] != "synthetic-t0-v1" or spec["benchmark"] != "hold":
@@ -41,19 +72,34 @@ def register(db, spec):
     fee = spec["fee_bps_per_leg"]
     if type(fee) is not int or not 0 < fee <= 10000:
         raise ValueError("Expected positive integer basis points up to 10000")
+
+
+def register(db: sqlite3.Connection, spec: dict) -> str:
+    validate(spec)
     body = json.dumps(spec, ensure_ascii=False, sort_keys=True)
     digest = hashlib.sha256(body.encode()).hexdigest()
     with db:
-        db.execute("INSERT OR IGNORE INTO specs(id,body,sha256) VALUES(?,?,?)",
-                   (spec["id"], body, digest))
-        if db.execute("SELECT body FROM specs WHERE id=?", (spec["id"],)).fetchone()[0] != body:
-            raise ValueError("Spec locked. Register a new ID for any change.")
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute("SELECT body FROM specs WHERE id=?", (spec["id"],)).fetchone()
+        if existing:
+            if existing["body"] != body:
+                raise ValueError("Spec locked. Register a new ID for any change.")
+            return digest
+        family = spec.get("family")
+        if family:
+            db.execute("INSERT OR IGNORE INTO families VALUES(?,?)", (family, spec["max_trials"]))
+            if budget(db, family) != spec["max_trials"]:
+                raise ValueError("Family budget locked")
+        elif spec["id"] != "demo-t0-001":
+            raise ValueError("New experiments require a family, source and budget")
+        db.execute("INSERT INTO specs(id,body,sha256,family) VALUES(?,?,?,?)",
+                   (spec["id"], body, digest, family))
     return digest
 
 
 def evaluate(spec):
     # Two synthetic round trips. Signed buy quantity, prices in fen.
-    trades = [(100, 1000, 1010), (-100, 1000, 995)]
+    trades = TRADES
     gross = sum(q * (exit_px - entry) for q, entry, exit_px in trades)
     turnover = sum(abs(q) * (entry + exit_px) for q, entry, exit_px in trades)
     cost = turnover * spec["fee_bps_per_leg"] / 10000
@@ -63,18 +109,51 @@ def evaluate(spec):
             "demo_only": "POSITIVE" if gross > 2 * cost else "NONPOSITIVE"}
 
 
-def run(db, name):
-    row = db.execute("SELECT * FROM specs WHERE id=?", (name,)).fetchone()
-    if row is None:
-        raise ValueError("Register the experiment first")
-    if hashlib.sha256(row["body"].encode()).hexdigest() != row["sha256"]:
-        raise ValueError("Spec checksum mismatch")
+def budget(db, family):
+    row = db.execute("SELECT max_trials FROM families WHERE name=?", (family,)).fetchone()
+    if not row:
+        raise ValueError("Unknown family")
+    return row[0]
+
+
+FAMILY_TRIALS = " FROM trials t JOIN specs s ON s.id=t.spec_id WHERE s.family=?"
+
+
+def summary(db: sqlite3.Connection, family: str) -> dict:
+    limit = budget(db, family)
+    trials = [dict(r) for r in db.execute("SELECT t.*" + FAMILY_TRIALS + " ORDER BY t.number",
+                                         (family,))]
+    return {"family": family, "max_trials": limit, "remaining": limit - len(trials),
+            "trials": trials}
+
+
+def run(db: sqlite3.Connection, name: str) -> dict:
     code = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    data = hashlib.sha256(json.dumps(TRADES).encode()).hexdigest()
+    # Serialize the count and reservation, then release the lock before evaluation.
     with db:
-        number = db.execute("INSERT INTO trials(spec_id,code_sha256,status) VALUES(?,?,'RUNNING')",
-                            (name, code)).lastrowid
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM specs WHERE id=?", (name,)).fetchone()
+        if row is None:
+            raise ValueError("Register the experiment first")
+        if hashlib.sha256(row["body"].encode()).hexdigest() != row["sha256"]:
+            raise ValueError("Spec checksum mismatch")
+        spec = json.loads(row["body"])
+        validate(spec)
+        family = row["family"]
+        if spec.get("family") != family or spec["id"] != name:
+            raise ValueError("Spec identity mismatch")
+        if family:
+            limit = budget(db, family)
+            if limit != spec["max_trials"]:
+                raise ValueError("Budget mismatch")
+            if db.execute("SELECT count(*)" + FAMILY_TRIALS, (family,)).fetchone()[0] >= limit:
+                raise ValueError("Family budget exhausted")
+        number = db.execute("""INSERT INTO trials(
+            spec_id,code_sha256,status,spec_sha256,data_sha256) VALUES(?,?,'RUNNING',?,?)""",
+            (name, code, row["sha256"], data)).lastrowid
     try:
-        result = evaluate(json.loads(row["body"]))
+        result = evaluate(spec)
         details = json.dumps(result, allow_nan=False)
     except Exception as exc:
         finish(db, number, "ERROR", repr(exc))
@@ -85,23 +164,41 @@ def run(db, name):
 
 def finish(db, number, status, details):
     with db:
-        db.execute("UPDATE trials SET status=?, details=?, finished_at=CURRENT_TIMESTAMP WHERE number=?",
+        cursor = db.execute("""UPDATE trials SET status=?, details=?, finished_at=CURRENT_TIMESTAMP
+                              WHERE number=? AND status='RUNNING'""",
                    (status, details, number))
+        if cursor.rowcount != 1:
+            raise ValueError("Trial is missing or already closed")
+
+
+def interrupt(db: sqlite3.Connection, number: int, reason: str) -> None:
+    if not reason.strip():
+        raise ValueError("A reason is required")
+    finish(db, number, "INTERRUPTED", reason)
 
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--db", type=Path, default=DB)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("register").add_argument("spec", type=Path)
     commands.add_parser("run").add_argument("id")
     commands.add_parser("history")
-    db = connect()
+    commands.add_parser("summary").add_argument("family")
+    stop = commands.add_parser("interrupt")
+    stop.add_argument("trial", type=int)
+    stop.add_argument("--reason", required=True)
+    args = parser.parse_args()
+    db = connect(args.db)
     try:
-        args = parser.parse_args()
         if args.command == "register":
             print(register(db, json.loads(args.spec.read_text(encoding="utf-8"))))
         elif args.command == "run":
             print(json.dumps(run(db, args.id)))
+        elif args.command == "summary":
+            print(json.dumps(summary(db, args.family), ensure_ascii=False))
+        elif args.command == "interrupt":
+            interrupt(db, args.trial, args.reason)
         else:
             for row in db.execute("SELECT * FROM trials ORDER BY number"):
                 print(json.dumps(dict(row), ensure_ascii=False))

@@ -2,21 +2,26 @@
 
 A 股研究平台的第一个可运行原型。当前只验证实验登记、执行和追踪，演示数据为两笔手工构造的正反 T。没有接入行情、模型、券商或留出集。
 
-## 运行
+## 项目文档
 
-使用 Python 3.11 标准库。在仓库根目录执行以下命令。
+[架构与职责](docs/architecture.md) · [开发规范](docs/development.md) · [阶段验收与进度](docs/acceptance.md)
+
+## 运行 V0.1
+
+需要 Python 3.11 标准库。首次使用可执行 `python3.11 -m venv --without-pip .venv`。在仓库根目录运行：
 
 ```sh
-python3.11 -m venv --without-pip .venv
-.venv/bin/python research.py register examples/t0.json
-.venv/bin/python research.py run demo-t0-001
+.venv/bin/python research.py register examples/t0-budget.json
+.venv/bin/python research.py run demo-t0-002
+.venv/bin/python research.py summary demo-t0-cost
 .venv/bin/python research.py history
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-相同编号重复登记相同内容不会增加实验。修改假设或费用需换编号。每次运行读取 SQLite 中冻结的配置，先登记 RUNNING，正常执行标记 COMPLETED，Python 异常标记 ERROR。强制中断可能留下 RUNNING。记录存于 .local/research.sqlite3，时间为 UTC。应用层冻结与摘要校验不能阻止直接改库。
-
-模拟交易假设两腿全部成交并已还原，按双边成交金额计算示例费用。只演示相对持有不动的现金差额。COMPLETED 表示运行结束，不能据此判断策略有效。
+- 实验编号 id 锁定规格。family 表示同一研究问题，首次登记锁定整组 max_trials。示例共 3 次，每次 run 都消耗一次，失败、中断和改编号重试均不退还。再次 register 不消耗次数。来源 source 必填。系统不能自动识别故意改换研究族的同一假设。
+- 旧账本首次连接自动增量迁移。旧记录缺失的快照哈希保持为空。原 demo-t0-001 和历史无研究族记录仅为兼容保留，不纳入新预算。日常账本在 .local/research.sqlite3，时间为 UTC。可在子命令之前使用 `--db 文件路径` 指向独立实验账本。
+- 仅在确认工作进程已退出后运行 `.venv/bin/python research.py interrupt 试验序号 --reason "核实原因"`。此操作关闭遗留的 RUNNING 记录，不终止进程。
+- COMPLETED 表示程序完成。演示假设两腿全部成交并已还原，按双边成交金额计算示例费用，仅验证相对持有不动的现金差额。没有真实成交或策略准入结论。
 
 ## 外部组件
 
@@ -31,9 +36,3 @@ while read -r revision url; do
   git -C "$dest" checkout --detach "$revision" || break
 done < upstream.lock
 ```
-
-## 后续接入顺序
-
-1. 为短线、底仓做 T 和仓位风控分别登记开发数据范围、代码及数据版本、对照组、交易时间和拒绝条件。开发进程只挂载允许的分区，最终留出集单独管理。
-2. 优先接入现有底仓做 T 评测，核对逐笔差价、未还原仓位跨日记账和双倍成本。保留原有策略项目作为独立对照。
-3. Qlib 通过独立环境做因子对照。RD-Agent 在单独环境提取论文假设，输出候选规格，限制试验预算。禁止把最终留出集结果用于自动调参。

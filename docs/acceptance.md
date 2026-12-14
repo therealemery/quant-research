@@ -23,3 +23,9 @@
 - A6 在空临时库跑命令行与单元测试，验证迁移、冲突、并发和异常路径。测试不写日常账本，不加载真实行情。
 
 验收命令为 `.venv/bin/python -m unittest discover -s tests -v`。完整架构见 [architecture.md](architecture.md)，开发约定见 [development.md](development.md)。
+
+## 验收记录
+
+2026-12-15，V0.1 的 A1–A6 通过。11 项自动测试见 [test_ledger.py](../tests/test_ledger.py) 和 [test_research.py](../tests/test_research.py)。另用旧版演示库临时副本做双进程验证，原 1 条试验字段保持不变，两个 CLI 竞争最后一个名额，一次成功、一次报告额度耗尽，SQLite 完整性检查为 ok。原账本未升级，下次使用时自动迁移。退回旧代码前应保存新库备份，避免旧程序绕开预算继续写入。
+
+V0.2–V1.0 尚未验收。下一步为 V0.2 的底仓做 T 合成成交对账，优先覆盖先卖后无法回补的隔夜风险。
