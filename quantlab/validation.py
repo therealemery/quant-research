@@ -1,7 +1,7 @@
 """Development-only checks on realized labels, single-column signals and excess returns."""
 from collections.abc import Callable, Sequence
-from math import fsum, isfinite, sqrt
-from statistics import mean
+from math import e, fsum, isfinite, sqrt
+from statistics import NormalDist, mean
 
 Signal = Callable[[tuple[float, ...]], Sequence[float]]
 
@@ -80,3 +80,28 @@ def newey_west(returns: Sequence[float], *, lags: int) -> dict:
     if t is not None and not isfinite(t):
         raise ValueError("Invalid t statistic")
     return {"n": n, "lags": lags, "mean": avg, "standard_error": se, "t_stat": t}
+
+
+def deflated_sharpe(returns: Sequence[float], *, hypotheses: int) -> dict:
+    """Chance that a per-period Sharpe beats the best of `hypotheses` skill-less tries.
+
+    Bailey and Lopez de Prado (2014). Each try gets the null variance 1/(n-1) rather than the
+    spread of the tries actually run, so the answer cannot depend on their order.
+    """
+    values = _numbers(returns)
+    n = len(values)
+    if n < 2 or type(hypotheses) is not int or hypotheses < 1:
+        raise ValueError("Require n >= 2 and a positive hypothesis count")
+    avg, normal = mean(values), NormalDist()
+    m2, m3, m4 = (fsum((x - avg) ** k for x in values) / n for k in (2, 3, 4))
+    euler = 0.5772156649015329
+    best = 0.0 if hypotheses == 1 else ((1 - euler) * normal.inv_cdf(1 - 1 / hypotheses)
+                                        + euler * normal.inv_cdf(1 - 1 / (hypotheses * e))) / sqrt(n - 1)
+    out = {"n": n, "hypotheses": hypotheses, "sharpe": None, "skew": None, "kurtosis": None,
+           "expected_max_sharpe": best, "dsr": None}
+    if m2 <= 0:
+        return out
+    sharpe, skew, kurtosis = avg / sqrt(m2), m3 / m2 ** 1.5, m4 / m2 ** 2
+    spread = 1 - skew * sharpe + (kurtosis - 1) / 4 * sharpe ** 2
+    dsr = normal.cdf((sharpe - best) * sqrt(n - 1) / sqrt(spread)) if spread > 0 else None
+    return out | {"sharpe": sharpe, "skew": skew, "kurtosis": kurtosis, "dsr": dsr}

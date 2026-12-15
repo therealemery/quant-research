@@ -2,7 +2,7 @@ import json
 import math
 import unittest
 
-from quantlab.validation import audit_causality, expanding_splits, newey_west
+from quantlab.validation import audit_causality, deflated_sharpe, expanding_splits, newey_west
 
 
 class SplitTests(unittest.TestCase):
@@ -83,3 +83,35 @@ class NeweyWestTests(unittest.TestCase):
         for values, lags in (([1, 2], 2), ([1], 0), ([1, 2], True), ([1, math.inf], 1)):
             with self.assertRaises(ValueError):
                 newey_west(values, lags=lags)
+
+
+class DeflatedSharpeTests(unittest.TestCase):
+    SAMPLE = [0.01, 0.02, 0.03, 0.04]
+
+    def test_single_hypothesis_matches_hand_calculation(self):
+        # Mean .025, population sd sqrt(.000125): Sharpe sqrt(5). Symmetric, fourth moment ratio 1.64.
+        # z = sqrt(5) * sqrt(3) / sqrt(1 + .64 / 4 * 5) = 5 / sqrt(3).
+        result = deflated_sharpe(self.SAMPLE, hypotheses=1)
+        self.assertEqual((result["n"], result["hypotheses"], result["expected_max_sharpe"]), (4, 1, 0.0))
+        self.assertAlmostEqual(result["sharpe"], 5 ** 0.5)
+        self.assertAlmostEqual(result["skew"], 0.0)
+        self.assertAlmostEqual(result["kurtosis"], 1.64)
+        self.assertAlmostEqual(result["dsr"], 0.99805, places=4)
+
+    def test_more_hypotheses_raise_the_bar(self):
+        # Two trials: Euler gamma * inv_cdf(1 - 1/(2e)) / sqrt(3) = .5772 * .9005 / 1.7321.
+        two = deflated_sharpe(self.SAMPLE, hypotheses=2)
+        self.assertAlmostEqual(two["expected_max_sharpe"], 0.3001, places=3)
+        self.assertAlmostEqual(two["dsr"], 0.9938, places=3)
+        values = [deflated_sharpe(self.SAMPLE, hypotheses=n)["dsr"] for n in (1, 2, 10, 100)]
+        self.assertEqual(values, sorted(values, reverse=True))
+        self.assertAlmostEqual(values[-1], 0.8415, places=3)
+
+    def test_degenerate_and_invalid_input(self):
+        flat = deflated_sharpe([0.01] * 4, hypotheses=3)
+        self.assertEqual((flat["sharpe"], flat["dsr"]), (None, None))
+        json.dumps(flat, allow_nan=False)
+        for returns, hypotheses in (([0.01], 1), (self.SAMPLE, 0), (self.SAMPLE, True), (self.SAMPLE, 1.5),
+                                    ([0.01, math.nan], 1)):
+            with self.subTest(returns=returns, hypotheses=hypotheses), self.assertRaises(ValueError):
+                deflated_sharpe(returns, hypotheses=hypotheses)
