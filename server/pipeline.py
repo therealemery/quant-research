@@ -6,13 +6,15 @@ from threading import Thread
 
 from .engine import run_backtest, validate_strategy
 from .llm import HeuristicPlanner, LLMPlanner
-from .routing import route
+from .routing import dialogue, route
+from .t0_study import study
 
 STAGE_TITLES = {
     "understand": "理解任务",
     "answer": "直接回答",
     "clarify": "请求补充",
     "factor": "因子评估",
+    "t0": "合成底仓 T+0",
     "strategy": "策略设计",
     "backtest": "回测执行",
     "report": "结论报告",
@@ -112,7 +114,20 @@ class Pipeline:
             previous = any(turn.get("strategy") for turn in history)
             understanding = route(prompt, names, followup=bool(config and previous))
             # A model may decline execution, but may never escalate a question into a trade study.
-            if config and understanding["intent"] != "factor":
+            if understanding["intent"] == "t0":
+                try:
+                    replay = study(prompt)
+                except ValueError as error:
+                    understanding = dialogue("clarify", str(error))
+                else:
+                    finish("understand", "仅使用合成底仓数据", {"threshold_bps": replay["threshold_bps"]})
+                    append_pending(["t0"])
+                    begin("t0")
+                    finish("t0", replay["answer"], replay["metrics"])
+                    self.store.update_run(run_id, status="succeeded", stages=stages, finished_at=_now(),
+                                          result={"kind": "t0", "answer": replay["answer"], "study": replay})
+                    return
+            elif config and understanding["intent"] != "factor":
                 proposal = planner.understand(prompt, history, names)
                 if proposal["intent"] != "research" or understanding["intent"] == "research":
                     understanding = proposal

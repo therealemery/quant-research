@@ -152,6 +152,18 @@ class ApiTests(unittest.TestCase):
                 evaluate.assert_not_called()
         self.assertEqual(self.client.get("/api/overview").json()["backtests"], 1)
 
+    def test_explicit_synthetic_t0_replay_never_uses_model_or_daily_backtest(self):
+        self.client.post("/api/model", json=dict(base="http://127.0.0.1:9/v1", model="fake"))
+        with patch("server.llm.model_client.chat") as chat:
+            run = self.wait_run(self.start_prompt("运行合成底仓 T+0，阈值 100 bp")["id"])
+            self.assertEqual(run["status"], "succeeded", run["error"])
+            self.assertEqual(run["result"]["kind"], "t0")
+            self.assertEqual(run["result"]["study"]["metrics"]["fills"], 55)
+            missing = self.wait_run(self.start_prompt("运行合成底仓 T+0")["id"])
+            self.assertEqual(missing["result"]["kind"], "clarify")
+            chat.assert_not_called()
+        self.assertEqual(self.client.get("/api/backtests").json()["backtests"], [])
+
     def test_factor_only_skips_strategy_and_backtest(self):
         self.assertTrue(self.client.get("/api/overview").json()["conversation_routing"])
         run = self.wait_run(self.start_prompt("只评估 10 日动量因子的 IC。")["id"])
