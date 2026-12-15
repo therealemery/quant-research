@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 import stat
+from urllib.parse import quote
 
 from .snapshots import digest
 
@@ -42,7 +43,18 @@ class ReviewVault:
                 seq INTEGER PRIMARY KEY, scope TEXT NOT NULL, candidate TEXT NOT NULL,
                 snapshot TEXT NOT NULL, event TEXT NOT NULL, actor TEXT NOT NULL,
                 recorded_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS verdicts(
+                candidate TEXT PRIMARY KEY REFERENCES permits(candidate),
+                verdict TEXT NOT NULL CHECK(verdict IN ('PASS','FAIL')), body TEXT NOT NULL,
+                recorded_at TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
+
+    @classmethod
+    def reader(cls, path: Path) -> "ReviewVault":
+        """Look-up handle for an identity that may read the vault and must never write it."""
+        vault = cls.__new__(cls)
+        vault.path = Path(path)
+        return vault
 
     def authorize(self, *, candidate: str, snapshot: str, scope: str, reviewer: str) -> str:
         _binding(candidate, snapshot, scope)
@@ -74,6 +86,25 @@ class ReviewVault:
                         received[0] if received else "unverified"))
         if received is None:
             raise PermissionError("invalid or consumed permit")
+
+    def record(self, *, candidate: str, snapshot: str, scope: str, verdict: str, body: str) -> None:
+        """File the outcome of a consumed permit. One verdict per candidate, never rewritten."""
+        _binding(candidate, snapshot, scope)
+        if verdict not in ("PASS", "FAIL") or not isinstance(body, str):
+            raise ValueError("expected PASS or FAIL with its evidence")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            spent = db.execute("""SELECT 1 FROM permits WHERE scope=? AND candidate=? AND snapshot=?
+                                  AND used=1""", (scope, candidate, snapshot)).fetchone()
+            if not spent or db.execute("SELECT 1 FROM verdicts WHERE candidate=?", (candidate,)).fetchone():
+                raise PermissionError("no consumed permit, or verdict already recorded")
+            db.execute("INSERT INTO verdicts(candidate,verdict,body) VALUES(?,?,?)", (candidate, verdict, body))
+            db.execute("""INSERT INTO review_events(scope,candidate,snapshot,event,actor)
+                          VALUES(?,?,?,?,'final-review')""", (scope, candidate, snapshot, verdict))
+
+    def verdict(self, candidate: str) -> str | None:
+        with closing(sqlite3.connect(f"file:{quote(str(self.path))}?mode=ro", uri=True)) as db:
+            row = db.execute("SELECT verdict FROM verdicts WHERE candidate=?", (candidate,)).fetchone()
+        return row and row[0]
 
     def events(self) -> list[dict]:
         with closing(sqlite3.connect(self.path)) as db:
