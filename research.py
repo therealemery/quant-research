@@ -347,6 +347,7 @@ def main():
     commands.add_parser("run").add_argument("id")
     commands.add_parser("history")
     commands.add_parser("adapters", help="Replay fixed synthetic adapter fixtures")
+    commands.add_parser("board", help="Print the read-only HTML board of the whole ledger")
     commands.add_parser("summary").add_argument("family")
     plan = commands.add_parser("cycle", help="Run a locked family plan within its budget")
     plan.add_argument("plan", type=Path)
@@ -360,6 +361,13 @@ def main():
         from quantlab import basket, risk, t0
         print(json.dumps({"synthetic": True, "t0": t0.demo(), "basket": basket.demo(),
                           "risk": risk.demo()}, allow_nan=False, sort_keys=True))
+        return
+    if args.command == "board":
+        from quantlab import board
+        try:
+            print(board.render(args.db), end="")
+        except ValueError as exc:
+            parser.error(str(exc))
         return
     db = connect(args.db)
     try:
