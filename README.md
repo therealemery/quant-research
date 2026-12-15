@@ -1,6 +1,22 @@
 # Quant Research
 
+[MIT License](LICENSE) · [发布记录](CHANGELOG.md) · Python 3.11
+
 A 股研究平台。默认演示只使用内置合成数据，不读取真实行情或留出集。
+
+## 快速开始
+
+使用 Python 3.11 标准库即可运行离线演示。无需行情账户、模型密钥或额外依赖。
+
+```sh
+git clone https://github.com/therealemery/quant-research.git
+cd quant-research
+python3.11 -m venv --without-pip .venv
+.venv/bin/python -m unittest discover -s tests -q
+.venv/bin/python pilot.py
+```
+
+演示在临时目录完成预注册、研究、独立终审模拟及日结重放。输出中的 PASS 只表示合成用例通过。真实交易接口不在本版本范围内。可选的 Qlib 和 RD-Agent 集成需要[独立环境](integrations/env/README.md)，系统级隔离验收需要 macOS。
 
 ## 项目文档
 
@@ -77,3 +93,8 @@ while read -r revision url; do
   git -C "$dest" checkout --detach "$revision" || break
 done < upstream.lock
 ```
+
+
+## 许可与数据
+
+本项目原创代码和文档采用 [MIT](LICENSE) 许可。Qlib、RD-Agent、第三方依赖、研报引文与行情数据按各自许可或授权使用。仓库不分发上游源码、完整研报、真实行情快照、私有账本或模型密钥。示例与回测仅供研究和软件验证。
