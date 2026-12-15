@@ -6,6 +6,8 @@ A 股研究平台。默认演示只使用内置合成数据，不读取真实行
 
 [架构与职责](docs/architecture.md) · [开发规范](docs/development.md) · [阶段验收与进度](docs/acceptance.md)
 
+V0.1 至 V1.0 已验收。策略评测、终审和模拟交易只用合成数据，聪明钱因子的数值对照另在一份真实开发快照上复跑过。模型凭证、独立审核人和真实研究规格需要项目负责人决定，列在验收文档末尾。
+
 ## 合成适配器验收
 
 `.venv/bin/python research.py adapters` 一次输出[底仓做 T](docs/t0.md)、[短线篮子](docs/basket.md)和[仓位风控](docs/risk.md)的逐日结果。输入固定，命令不写实验账本。
@@ -26,6 +28,41 @@ A 股研究平台。默认演示只使用内置合成数据，不读取真实行
 - 旧账本首次连接自动增量迁移。旧记录缺失的快照哈希保持为空。原 demo-t0-001 和历史无研究族记录仅为兼容保留，不纳入新预算。日常账本在 .local/research.sqlite3，时间为 UTC。可在子命令之前使用 `--db 文件路径` 指向独立实验账本。
 - 仅在确认工作进程已退出后运行 `.venv/bin/python research.py interrupt 试验序号 --reason "核实原因"`。此操作关闭遗留的 RUNNING 记录，不终止进程。
 - COMPLETED 表示程序完成。演示假设两腿全部成交并已还原，按双边成交金额计算示例费用，仅验证相对持有不动的现金差额。没有真实成交或策略准入结论。
+
+## 开发验证与隔离
+
+`.venv/bin/python -c 'from quantlab.decision import demo; print(demo())'` 展示[滚动切分和判定](docs/validation.md)。[隔离测试](docs/isolation.md)需在支持创建子沙箱的 macOS 终端运行 `.venv/bin/python -IB integrations/check_isolation.py`。仅有候选资格不能进入模拟。
+
+## 调度、看板与模拟演练
+
+```sh
+.venv/bin/python research.py --db /tmp/demo.sqlite3 cycle examples/t0-plan.json
+.venv/bin/python research.py --db /tmp/demo.sqlite3 freeze demo-t0-gap-100
+.venv/bin/python research.py --db /tmp/demo.sqlite3 board > /tmp/board.html
+.venv/bin/python pilot.py
+```
+
+- `cycle` 按锁定的研究族计划完成[提案、预注册、开发评测、审计和归档](docs/scheduler.md)，中断后可恢复。`freeze` 把研究族锁定在一个候选上并输出冻结候选。
+- `board` 把账本渲染成只读的[静态看板](docs/board.md)，列出全部试验和失败原因。
+- `pilot.py` 用合成数据演练[冻结候选、独立终审、模拟日结](docs/paper.md)的完整链路，不写日常账本，不连接任何券商。
+- 审核者用 `python -m quantlab.final`，模拟操作员用 `python -m quantlab.paper`，其中 `tick` 可交给定时任务。用法见同一文档。
+- 判定按研究族的独立假设数折扣显著性，口径见[开发期验证](docs/validation.md)。
+
+## 因子复现与研报草案
+
+以下命令需要按 [integrations/env](integrations/env/README.md) 建好的独立环境和支持创建子沙箱的 macOS 终端，核心流程不依赖它们。
+
+```sh
+.venv/bin/python -IB integrations/check_qlib.py
+.venv/bin/python -IB integrations/check_rdagent.py
+.venv/bin/python -IB integrations/check_real_data.py
+.venv/bin/python -IB integrations/check_roles.py
+```
+
+- `check_qlib.py` 在合成快照上对照[聪明钱 Q 的本地实现与 Qlib](docs/qlib.md)。
+- `check_rdagent.py` 读取同级目录的本地研报，核对[草案的逐项引用](docs/rdagent.md)，不调用模型。
+- `check_real_data.py` 从本机 `~/quant-data/clean/` 切出登记过的[真实开发快照](docs/data.md)并复跑同一对照，只输出摘要和误差。
+- `check_roles.py` 把演练拆成研究、审核、模拟三个受限进程。它和 `check_isolation.py` 一起验证[隔离约束](docs/isolation.md)，后者同时覆盖外部适配器的沙箱。
 
 ## 外部组件
 
