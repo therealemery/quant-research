@@ -10,10 +10,13 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from quantlab import assistant, factor_view
+
 ROOT = Path(__file__).resolve().parent
 DEFAULT_ROOT = ROOT / ".local" / "workbench"
 HOST = "127.0.0.1"
 MAX_BYTES = 128 * 1024
+
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
@@ -72,6 +75,7 @@ class Server(ThreadingHTTPServer):
         self.db = db
         self.web = web
         self.desk = desk
+        self.assistant = assistant.Assistant()
         self.marker = identity(db)
         self.lock = threading.Lock()
         super().__init__((HOST, port), Handler)
@@ -125,11 +129,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _api(self, kind: str | None, payload: dict | None = None):
         try:
-            with self.server.lock:
-                if kind is None:
-                    result = self.server.desk.state(self.server.db)
-                else:
-                    result = self.server.desk.action(self.server.db, kind, payload)
+            if kind in {"configure", "settings", "forget", "ping", "draft"}:
+                result = self.server.assistant.action(kind, payload)
+            elif kind == "factor" and not payload:
+                result = factor_view.overview()
+            else:
+                with self.server.lock:
+                    if kind is None:
+                        result = self.server.desk.state(self.server.db)
+                    else:
+                        result = self.server.desk.action(self.server.db, kind, payload)
         except ValueError as exc:
             self._error(400, _message(exc))
             return
