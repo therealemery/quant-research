@@ -2,18 +2,21 @@
 set -eu
 cd -- "${0:A:h}"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-for runtime in .venv/bin/python python3.11 python3; do
-    if "$runtime" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
-        if ! "$runtime" -c 'import fastapi, uvicorn, duckdb' 2>/dev/null; then
-            echo '工作台依赖尚未安装。请在仓库根目录执行：'
-            echo '  .venv/bin/python -m ensurepip --upgrade'
-            echo '  .venv/bin/python -m pip install -r requirements-workbench.txt'
-            echo '或使用 uv：uv pip install --python .venv/bin/python -r requirements-workbench.txt'
-            read -r "?按回车关闭..."
-            exit 1
+if ! .venv/bin/python -c 'import sys; assert sys.version_info >= (3, 11); import fastapi, uvicorn, duckdb' 2>/dev/null; then
+    echo '首次启动将按 requirements-workbench.txt 安装项目依赖。'
+    if command -v uv >/dev/null; then
+        if [[ ! -x .venv/bin/python ]]; then
+            uv venv --python 3.11 .venv
         fi
-        exec "$runtime" -m server.cli --open
+        uv pip install --python .venv/bin/python -r requirements-workbench.txt
+    else
+        if [[ ! -x .venv/bin/python ]]; then
+            runtime=$(command -v python3.11 || command -v python3)
+            "$runtime" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "需要 Python 3.11 或更新版本")'
+            "$runtime" -m venv .venv
+        fi
+        .venv/bin/python -m ensurepip --upgrade
+        .venv/bin/python -m pip install -r requirements-workbench.txt
     fi
-done
-echo '工作台需要 Python 3.11 或更新版本。请安装 Python 后再双击此文件。' >&2
-exit 1
+fi
+exec .venv/bin/python -m server.cli --open
