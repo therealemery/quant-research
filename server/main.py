@@ -29,6 +29,7 @@ class RunRequest(BaseModel):
 
 
 class ModelRequest(BaseModel):
+    verify: bool = False
     base: str = Field(min_length=1, max_length=512)
     model: str = Field(min_length=1, max_length=160)
     key: str = Field(default="", max_length=4096)
@@ -144,7 +145,7 @@ def create_app(data_root: Path | str | None = None, seed_source: str = "auto") -
     @app.post("/api/model")
     def configure_model(request: ModelRequest):
         try:
-            view = settings.configure(request.base, request.model, request.key)
+            view = settings.configure(request.base, request.model, request.key, verify=request.verify)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         return {"model": view}

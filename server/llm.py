@@ -57,30 +57,42 @@ class ModelSettings:
     def __init__(self):
         self._lock = Lock()
         self._config = None
+        self._verified = False
 
     def view(self) -> dict:
         with self._lock:
             config = self._config
+            verified = self._verified
         return {
             "configured": bool(config),
+            "verified": verified,
             "base": config.base if config else "https://api.openai.com/v1",
             "model": config.model if config else "",
             "revision": config.revision if config else "",
         }
 
-    def configure(self, base: str, model: str, key: str) -> dict:
+    def configure(self, base: str, model: str, key: str, *, verify: bool = False) -> dict:
         with self._lock:
             current = self._config
         if not key and current is not None and base.rstrip("/") == current.base.rstrip("/"):
             key = current.key
         config = model_client.configure(base, model, key)
+        if verify:
+            # Exercise the same structured response as a real turn, without sending history or data.
+            probe = LLMPlanner(config).understand("如何开始？请简短回答。", [], ["momentum_10"])
+            if probe["intent"] != "chat":
+                raise ValueError("模型未正确识别普通问答，请更换模型后重试。")
         with self._lock:
+            if self._config is not current:
+                raise ValueError("配置在验证期间已变化，请刷新后再试。")
+            self._verified = verify
             self._config = config
         return self.view()
 
     def clear(self) -> dict:
         with self._lock:
             self._config = None
+            self._verified = False
         return self.view()
 
     def config(self):
