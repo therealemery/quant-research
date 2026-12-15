@@ -96,21 +96,10 @@ export function useReviewQuery(backtestId: MaybeRefOrGetter<string>, code: Maybe
   })
 }
 
-export function useConfigureModelMutation() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: async (payload: { base: string; model: string; key: string }): Promise<ModelView> =>
-      (await api.post<{ model: ModelView }>('/api/model', payload)).model,
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['overview'] })
-    },
-  })
-}
-
-export function useTestModelMutation() {
-  return useMutation({
-    mutationFn: async (): Promise<{ ok: boolean }> => api.post<{ ok: boolean }>('/api/model/test'),
-  })
+// Keep the secret out of the query and mutation caches.
+export async function verifyModel(payload: { base: string; model: string; key: string }) {
+  const { model } = await api.post<{ model: ModelView }>('/api/model', { ...payload, verify: true })
+  return model
 }
 
 export function useClearModelMutation() {

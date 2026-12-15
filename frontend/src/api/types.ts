@@ -13,8 +13,9 @@ export interface Stage {
 }
 
 export interface Strategy {
-  type?: 'factor_rank' | 'factor_threshold' | 'trend_following' | string
+  type?: 'factor_blend' | 'factor_rank' | 'factor_threshold' | 'trend_following' | string
   factor?: string
+  components?: { factor: string; direction: 'high' | 'low' }[]
   direction?: 'high' | 'low'
   top_n?: number
   percentile?: number
@@ -44,7 +45,8 @@ export interface Metrics {
 }
 
 export interface RunResult {
-  kind?: 'research' | 'chat' | 'clarify' | 'factor'
+  kind?: 'research' | 'chat' | 'clarify' | 'factor' | 't0'
+  study?: Record<string, unknown>
   answer: string
   backtest_id?: string
   factor?: string | null
@@ -146,6 +148,7 @@ export interface DataOverview {
 
 export interface ModelView {
   configured: boolean
+  verified: boolean
   base: string
   model: string
   revision: string

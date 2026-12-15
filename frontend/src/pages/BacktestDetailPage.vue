@@ -119,14 +119,20 @@ const reviewError = computed(() => {
               <dd class="mt-0.5 font-medium">{{ strategyTypeLabel(backtest.strategy.type) }}</dd>
             </div>
             <template v-if="(backtest.strategy.type ?? 'factor_rank') !== 'trend_following'">
-              <div>
-                <dt class="text-xs text-slate-400">因子</dt>
-                <dd class="mt-0.5 font-medium">{{ backtest.strategy.factor }}</dd>
+              <div v-if="backtest.strategy.type === 'factor_blend'" class="col-span-2">
+                <dt class="text-xs text-slate-400">等权合成因子</dt>
+                <dd class="mt-0.5 break-words font-medium">{{ strategyDetail(backtest.strategy) }}</dd>
               </div>
-              <div>
-                <dt class="text-xs text-slate-400">方向</dt>
-                <dd class="mt-0.5 font-medium">{{ directionLabel(backtest.strategy.direction ?? 'high') }}</dd>
-              </div>
+              <template v-else>
+                <div>
+                  <dt class="text-xs text-slate-400">因子</dt>
+                  <dd class="mt-0.5 font-medium">{{ backtest.strategy.factor }}</dd>
+                </div>
+                <div>
+                  <dt class="text-xs text-slate-400">方向</dt>
+                  <dd class="mt-0.5 font-medium">{{ directionLabel(backtest.strategy.direction ?? 'high') }}</dd>
+                </div>
+              </template>
               <div v-if="(backtest.strategy.type ?? 'factor_rank') === 'factor_threshold'">
                 <dt class="text-xs text-slate-400">持仓范围</dt>
                 <dd class="mt-0.5 font-medium">排名前 {{ backtest.strategy.percentile }}%，等权</dd>
