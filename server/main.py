@@ -1,6 +1,7 @@
 """FastAPI application for the local research workbench."""
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from .store import BacktestStore
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = ROOT / "web"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
@@ -33,6 +34,10 @@ class ModelRequest(BaseModel):
     base: str = Field(min_length=1, max_length=512)
     model: str = Field(min_length=1, max_length=160)
     key: str = Field(default="", max_length=4096)
+
+
+def workspace_id(root: Path) -> str:
+    return hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:24]
 
 
 def create_app(data_root: Path | str | None = None, seed_source: str = "auto") -> FastAPI:
@@ -68,6 +73,10 @@ def create_app(data_root: Path | str | None = None, seed_source: str = "auto") -
     @app.get("/api/health")
     def health():
         return {"status": "ok", "version": VERSION}
+
+    @app.get("/api/instance")
+    def instance():
+        return {"workspace": workspace_id(root), "version": VERSION}
 
     @app.get("/api/overview")
     def overview():
