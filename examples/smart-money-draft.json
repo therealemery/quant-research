@@ -1,0 +1,59 @@
+{
+  "id": "smart-money-2-0",
+  "source": {
+    "title": "聪明钱因子模型的2.0版本（开源证券，2020-02-09）",
+    "sha256": "58c76a8a3d508cdd2f06bc63d51e7d676fe49f4bf6389ed1f9a2640d7f2b6d4d",
+    "pages": 12
+  },
+  "hypothesis": "由分钟价量识别的聪明钱成交均价与全部成交均价之比 Q，对下一个月的股票截面收益有预测力。",
+  "variables": {
+    "R": "分钟涨跌幅",
+    "V": "分钟成交量",
+    "β": "分钟成交量的指数项参数"
+  },
+  "claims": [
+    {"field": "formula", "value": "S = |R|/(V^β)", "page": 5,
+     "quote": "这样 S 指标公式可以写成如下形式： S = |R|/(V^β)"},
+    {"field": "factor", "value": "Q = VWAPsmart/VWAPall", "page": 3,
+     "quote": "聪明钱因子Q = VWAPsmart/VWAPall"},
+    {"field": "beta", "value": 0.1, "page": 6,
+     "quote": "当β取值为 0.1 左右时信息比率最大（3.67）"},
+    {"field": "window", "value": 10, "page": 3,
+     "quote": "回溯取其过去 10 个交易日的分钟行情数据"},
+    {"field": "cutoff_pct", "value": 20, "page": 3,
+     "quote": "取成交量累积占比前 20%的分钟，视为聪明钱交易"},
+    {"field": "universe", "value": "全体 A 股，剔除 ST 股和上市未满 60 日的新股", "page": 5,
+     "quote": "样本空间为全体 A 股，剔除 ST 股和上市未满 60 日的新股"},
+    {"field": "rebalance", "value": "每月月初调仓，持仓一个自然月", "page": 5,
+     "quote": "每月月初调仓，持仓一个自然月"},
+    {"field": "cost", "value": "交易费率千分之三", "page": 5,
+     "quote": "持仓一个自然月，交易费率千分之三"},
+    {"field": "sample_period", "value": "2013 年 4 月 30 日至 2019 年 12 月 31 日", "page": 5,
+     "quote": "回测时段为 2013 年 4 月 30 日至 2019 年 12 月 31 日"}
+  ],
+  "deviations": [],
+  "undetermined": [
+    {"field": "s_variant", "question": "2.0 版本指 β=0.1 还是对数成交量 S=|R|/ln(V)。报告将两者并列，信息比率分别为 3.67 和 3.74。"},
+    {"field": "long_side", "question": "报告只给出为负的 IC 均值和多空对冲结果，未写明多头端取低 Q 还是高 Q。"},
+    {"field": "minute_return", "question": "分钟涨跌幅取本分钟收盘比开盘，还是相对上一分钟收盘。"},
+    {"field": "cutoff_boundary", "question": "累计占比恰为 20% 的分钟是否计入，是否允许只取边界分钟的一部分。"},
+    {"field": "vwap_price", "question": "均价用成交额除以成交量，还是用分钟收盘价按成交量加权。"},
+    {"field": "adjustment", "question": "10 日窗口跨越除权日时，价格和成交量如何复权。"},
+    {"field": "suspension", "question": "窗口内停牌或可用交易日不足 10 日时是否计算。"},
+    {"field": "cost_side", "question": "千分之三是单边还是双边，是否包含冲击成本。"},
+    {"field": "execution_price", "question": "月初调仓的信号截止时点和成交价。"}
+  ],
+  "challenges": [
+    {"text": "β=0.1 是在 2013 至 2019 年同一段回测里按信息比率挑出的最优值，属样本内选参，显著性需按试验次数折扣。",
+     "page": 6, "quote": "当β取值为 0.1 左右时信息比率最大（3.67）"},
+    {"text": "原始因子发布后样本外明显减弱，改进版可能同样衰减。报告样本止于 2019-12-31，此后没有证据。",
+     "page": 5, "quote": "在 2017 年初之后选股能力明显减弱"},
+    {"text": "收益主要来自多空对冲和中小市值股票。A 股空头端难以实现，报告未讨论容量。",
+     "page": 9, "quote": "中证 1000 成分股中，因子多空对冲年化收益 26.3%"},
+    {"text": "20% 截止值的稳健性是在 β=0.25 下检验的，并非最终采用的 β=0.1，参数没有联合检验。",
+     "page": 9, "quote": "我们基于β值为 0.25 的 S 指标,分别选取 10%、15%、20%、30%、40%、50%"},
+    {"text": "报告未说明分钟数据的复权和停牌处理，复现结果可能对数据口径敏感。",
+     "page": null, "quote": null}
+  ],
+  "code": null
+}
