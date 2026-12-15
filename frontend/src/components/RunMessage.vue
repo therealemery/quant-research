@@ -27,7 +27,7 @@ function chipClass(status: string): string {
       <div class="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-slate-200 bg-white p-3 shadow-sm">
         <div class="flex flex-wrap items-center gap-2">
           <UBadge :color="runStatusColor(run.status)" variant="subtle" size="sm" :label="runStatusLabel(run.status)" />
-          <UBadge color="neutral" variant="subtle" size="sm" :label="run.mode === 'llm' ? 'LLM' : '内置规则'" />
+          <UBadge color="neutral" variant="subtle" size="sm" :label="run.result?.kind === 't0' ? 'T+0 · 合成数据' : run.mode === 'llm' ? 'LLM' : '内置规则'" />
           <UBadge
             v-if="run.result?.kind === 'clarify'"
             color="warning"
@@ -38,7 +38,7 @@ function chipClass(status: string): string {
           <span class="text-[11px] text-slate-400">{{ shortTime(run.created_at) }}</span>
         </div>
 
-        <div v-if="run.stages.some(stage => stage.key === 'factor' || stage.key === 'backtest')" class="mt-2 flex flex-wrap gap-1.5">
+        <div v-if="run.stages.some(stage => ['factor', 'backtest', 't0'].includes(stage.key))" class="mt-2 flex flex-wrap gap-1.5">
           <span
             v-for="stage in run.stages"
             :key="stage.key"
@@ -56,7 +56,11 @@ function chipClass(status: string): string {
         <p v-else-if="run.error" class="mt-3 text-sm text-red-600">{{ run.error }}</p>
         <template v-else-if="run.result">
           <p class="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700" :class="{ 'line-clamp-4': run.result.backtest_id }">{{ run.result.answer }}</p>
-          <template v-if="run.result.metrics && run.result.backtest_id">
+          <details v-if="run.result.kind === 't0' && run.result.study" class="mt-3 text-xs text-slate-600">
+            <summary class="cursor-pointer font-medium text-emerald-700">查看合成 T+0 演练明细</summary>
+            <pre class="mt-2 max-h-80 overflow-auto rounded-lg bg-slate-50 p-3">{{ JSON.stringify(run.result.study, null, 2) }}</pre>
+          </details>
+          <template v-else-if="run.result.metrics && run.result.backtest_id">
             <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
               <span class="font-medium text-slate-900">{{ percent(run.result.metrics.total_return) }}</span>
               <span>回撤 {{ percent(run.result.metrics.max_drawdown) }}</span>

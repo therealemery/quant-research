@@ -12,8 +12,8 @@ const toast = useToast()
 const client = useQueryClient()
 const overview = useOverviewQuery()
 const overviewData = computed(() => overview.data.value)
-const outdated = computed(() => overviewData.value && !overviewData.value.conversation_routing)
-const canSend = computed(() => overviewData.value?.conversation_routing === true && !overview.isError.value)
+const outdated = computed(() => overviewData.value && (!overviewData.value.conversation_routing || overviewData.value.model.verified === undefined))
+const canSend = computed(() => overviewData.value?.conversation_routing === true && !outdated.value && !overview.isError.value)
 const runsQuery = useRunsQuery()
 const runs = computed(() => [...(runsQuery.data.value ?? [])].reverse())
 const runsPending = computed(() => runsQuery.isPending.value)
@@ -42,6 +42,8 @@ const examples = [
   { label: '如何开始？', prompt: '如何开始？' },
   { label: '回测 5 日反转', prompt: '回测 5 日反转因子，每 5 个交易日调仓。' },
   { label: '评估动量 IC', prompt: '只评估 10 日动量因子的 IC。' },
+  { label: '多因子等权', prompt: '回测 10 日动量和 5 日反转等权组合，持有前 3 只' },
+  { label: '合成 T+0', prompt: '运行合成底仓 T+0，阈值 100 bp' },
   { label: '双均线回测', prompt: '回测 5 日和 20 日双均线趋势策略。' },
   { label: '换策略', prompt: '我想测试其他的策略，有什么可选？' },
 ]
@@ -101,7 +103,7 @@ function onFinished() {
       <div>
         <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">研究对话</h2>
         <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          可以直接提问、单独评估因子，或指定策略进行回测。策略不明确时，助手会先请你补充信息。
+          可以直接提问、单独评估因子，或指定策略进行回测。底仓 T+0 使用独立合成样本。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -109,7 +111,7 @@ function onFinished() {
           v-if="overviewData"
           color="neutral"
           variant="subtle"
-          :label="`${overviewData.data.symbols} 标的 · ${overviewData.data.days} 交易日`"
+          :label="`${overviewData.data.source_label || overviewData.data.source} · ${overviewData.data.symbols} 标的 · ${overviewData.data.days} 交易日`"
         />
       </div>
     </div>
@@ -120,7 +122,7 @@ function onFinished() {
       variant="subtle"
       icon="i-lucide-info"
       :title="outdated ? '当前后端版本过旧，请重启工作台' : '暂时无法连接工作台'"
-      :description="outdated ? '旧服务会将普通问题也提交回测。已暂停发送，请重启工作台后刷新页面。' : '请检查服务是否已启动，然后刷新页面。'"
+      :description="outdated ? '已暂停发送。请双击新版启动工作台.command 打开兼容服务。' : '请检查服务是否已启动，然后刷新页面。'"
     />
     <UAlert
       v-else-if="overviewData && !overviewData.model.configured"
@@ -128,7 +130,7 @@ function onFinished() {
       variant="subtle"
       icon="i-lucide-info"
       title="当前未配置模型"
-      description="内置规则支持使用指引、因子评估和模板回测。配置模型后可进行开放问答。"
+      description="可先体验因子评估与合成 T+0 演练。验证并启用模型后，即可自由问答和讨论策略。"
     >
       <template #actions>
         <UButton to="/settings" size="xs" color="warning" variant="soft" label="去配置模型" />

@@ -19,7 +19,7 @@ const errorMessage = computed(() => {
         <p class="text-sm font-medium text-emerald-700">Backtests</p>
         <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">回测记录</h2>
         <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          这里保存已执行的策略回测。问答、补充信息和单独的因子评估不会产生回测记录。
+          这里保存已执行的日线策略回测。因子评估与合成 T+0 演练明细可在研究对话中查看。
         </p>
       </div>
       <UBadge color="neutral" variant="subtle" :label="`${backtests.length} 条记录`" />

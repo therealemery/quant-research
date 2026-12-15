@@ -3,7 +3,7 @@ import { computed, watch } from 'vue'
 import type { Run } from '@/api/types'
 import { useRunQuery } from '@/api/queries'
 import {
-  directionLabel, money, percent, ratio, runStatusColor, runStatusLabel, shortTime, strategyTypeLabel,
+  directionLabel, money, percent, ratio, runStatusColor, runStatusLabel, shortTime, strategyDetail, strategyTypeLabel,
 } from '@/format'
 import PipelineStages from '@/components/PipelineStages.vue'
 
@@ -117,14 +117,20 @@ watch(() => run.value?.status, (status, previous) => {
                 <dd class="mt-0.5 font-medium">{{ strategyTypeLabel(strategy.type) }}</dd>
               </div>
               <template v-if="isFactorStrategy">
-                <div>
-                  <dt class="text-xs text-slate-400">因子</dt>
-                  <dd class="mt-0.5 font-medium">{{ strategy.factor }}</dd>
+                <div v-if="strategy.type === 'factor_blend'" class="col-span-2">
+                  <dt class="text-xs text-slate-400">等权合成因子</dt>
+                  <dd class="mt-0.5 break-words font-medium">{{ strategyDetail(strategy) }}</dd>
                 </div>
-                <div>
-                  <dt class="text-xs text-slate-400">方向</dt>
-                  <dd class="mt-0.5 font-medium">{{ directionLabel(strategy.direction ?? 'high') }}</dd>
-                </div>
+                <template v-else>
+                  <div>
+                    <dt class="text-xs text-slate-400">因子</dt>
+                    <dd class="mt-0.5 font-medium">{{ strategy.factor }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-slate-400">方向</dt>
+                    <dd class="mt-0.5 font-medium">{{ directionLabel(strategy.direction ?? 'high') }}</dd>
+                  </div>
+                </template>
                 <div v-if="(strategy.type ?? 'factor_rank') === 'factor_threshold'">
                   <dt class="text-xs text-slate-400">持仓范围</dt>
                   <dd class="mt-0.5 font-medium">排名前 {{ strategy.percentile }}%</dd>

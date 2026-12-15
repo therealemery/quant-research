@@ -53,7 +53,7 @@ const items = [
         <UBadge
           :color="model?.configured ? 'success' : 'neutral'"
           variant="subtle"
-          :label="model?.configured ? 'LLM 已配置' : '内置规则'"
+          :label="model?.verified ? 'LLM 已验证' : model?.configured ? 'LLM 已配置' : '内置规则'"
         />
       </div>
       <div class="flex items-center justify-between gap-2">

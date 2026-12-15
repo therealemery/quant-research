@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
-import { useOverviewQuery, useClearModelMutation, useConfigureModelMutation, useTestModelMutation } from '@/api/queries'
+import { useOverviewQuery, useClearModelMutation, verifyModel } from '@/api/queries'
 import { integer, shortTime } from '@/format'
 
 const DEFAULT_BASE = 'https://api.openai.com/v1'
 const toast = useToast()
 const overview = useOverviewQuery()
-const configure = useConfigureModelMutation()
-const test = useTestModelMutation()
+const saving = ref(false)
+const failure = ref('')
 const clear = useClearModelMutation()
 
 const form = reactive({ base: DEFAULT_BASE, model: '', key: '' })
@@ -16,15 +16,15 @@ const overviewData = computed(() => overview.data.value)
 const overviewPending = computed(() => overview.isPending.value)
 const model = computed(() => overviewData.value?.model)
 const data = computed(() => overviewData.value?.data)
-const saving = computed(() => configure.isPending.value)
-const testing = computed(() => test.isPending.value)
+const outdated = computed(() => Boolean(model.value && model.value.verified === undefined))
 const clearing = computed(() => clear.isPending.value)
 
-watch(() => `${model.value?.configured}|${model.value?.base}|${model.value?.model}`, () => {
+watch(() => model.value?.revision, () => {
   const value = model.value
   if (!value) return
   form.base = value.base || DEFAULT_BASE
   form.model = value.model || ''
+  form.key = ''
 }, { immediate: true })
 
 function message(error: unknown, fallback: string): string {
@@ -32,33 +32,29 @@ function message(error: unknown, fallback: string): string {
 }
 
 async function save() {
+  if (saving.value || clearing.value || !model.value || outdated.value) return
   if (!form.base.trim() || !form.model.trim()) {
     toast.add({ title: '请填写接口根地址和模型名', color: 'warning' })
     return
   }
+  failure.value = ''
+  saving.value = true
   try {
-    await configure.mutateAsync({ base: form.base.trim(), model: form.model.trim(), key: form.key.trim() })
+    const active = await verifyModel({ base: form.base.trim(), model: form.model.trim(), key: form.key.trim() })
+    if (!active.verified) throw new Error('未收到验证结果，请检查后端版本。')
     form.key = ''
-    toast.add({ title: '模型配置已保存', description: '配置仅保存在当前后端进程内存中。', color: 'success' })
+    await overview.refetch()
+    toast.add({ title: '模型已验证并启用', description: active.model, color: 'success' })
   } catch (error) {
-    toast.add({ title: '保存失败', description: message(error, '请检查输入。'), color: 'error' })
-  }
-}
-
-async function ping() {
-  if (!model.value?.configured) {
-    toast.add({ title: '请先保存模型配置', color: 'warning' })
-    return
-  }
-  try {
-    await test.mutateAsync()
-    toast.add({ title: '模型连接成功', color: 'success' })
-  } catch (error) {
-    toast.add({ title: '连接失败', description: message(error, '请检查接口和密钥。'), color: 'error' })
+    failure.value = message(error, '请检查接口地址、模型名与密钥。')
+  } finally {
+    saving.value = false
   }
 }
 
 async function forget() {
+  if (saving.value || clearing.value) return
+  failure.value = ''
   try {
     await clear.mutateAsync()
     form.base = DEFAULT_BASE
@@ -77,7 +73,7 @@ async function forget() {
       <p class="text-sm font-medium text-emerald-700">Settings</p>
       <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">模型与数据</h2>
       <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-        配置兼容 Chat Completions 的模型接口，启用问答与策略设计。未配置时使用内置规则。
+        填写兼容 Chat Completions 的接口，验证通过后即可提问或发起研究。
       </p>
     </div>
 
@@ -87,16 +83,18 @@ async function forget() {
           <div class="flex items-start justify-between gap-3">
             <div>
               <h3 class="text-sm font-semibold">模型接口</h3>
-              <p class="mt-0.5 text-xs text-slate-400">非流式 Chat Completions；只有本机地址可以使用 HTTP。</p>
+              <p class="mt-0.5 text-xs text-slate-400">填写根地址，例如 https://api.openai.com/v1。请勿追加 /chat/completions。仅本机支持 HTTP。</p>
             </div>
             <UBadge
-              :color="model?.configured ? 'success' : 'neutral'"
+              :color="model?.verified ? 'success' : 'neutral'"
               variant="subtle"
-              :label="model?.configured ? '已配置' : '未配置'"
+              :label="model?.verified ? '已验证' : model?.configured ? '未验证' : '未配置'"
             />
           </div>
         </template>
 
+        <UAlert v-if="overview.isError.value" color="error" variant="subtle" title="无法读取配置，请检查本机工作台是否仍在运行" />
+        <UAlert v-else-if="outdated" color="warning" variant="subtle" title="请重启工作台后刷新页面以启用模型验证" />
         <form class="space-y-4" @submit.prevent="save">
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField label="接口根地址" name="base" required>
@@ -104,6 +102,7 @@ async function forget() {
                 v-model="form.base"
                 class="w-full"
                 type="text"
+                :disabled="saving || clearing || !model || outdated"
                 autocomplete="off"
                 spellcheck="false"
                 placeholder="https://api.openai.com/v1"
@@ -114,6 +113,7 @@ async function forget() {
                 v-model="form.model"
                 class="w-full"
                 type="text"
+                :disabled="saving || clearing || !model || outdated"
                 autocomplete="off"
                 spellcheck="false"
                 placeholder="接口中的 model 字段"
@@ -127,26 +127,28 @@ async function forget() {
               type="password"
               autocomplete="new-password"
               spellcheck="false"
-              :disabled="clearing"
+              :disabled="saving || clearing || !model || outdated"
               :placeholder="model?.configured ? '同一接口下留空表示沿用当前密钥' : '远程接口必填'"
             />
           </UFormField>
 
+          <p class="text-xs leading-5 text-slate-500">
+            验证会发送固定测试问题，检查模型能否返回结构化结果，不附带历史对话或行情，可能产生少量费用。验证通过后才会替换当前配置。
+          </p>
+          <UAlert v-if="failure" color="error" variant="subtle" title="模型验证失败" :description="failure" />
           <div class="flex flex-wrap items-center gap-2">
-            <UButton type="submit" :loading="saving" icon="i-lucide-save" label="保存配置" />
             <UButton
-              v-if="model?.configured"
-              type="button"
-              color="neutral"
-              variant="outline"
-              :loading="testing"
+              type="submit"
+              :loading="saving"
+              :disabled="clearing || !model || outdated"
               icon="i-lucide-plug-zap"
-              label="测试连接"
-              @click="ping"
+              :label="saving ? '正在验证…' : '验证并启用'"
             />
+            <UButton v-if="model?.verified" to="/" variant="soft" icon="i-lucide-message-square-text" label="去研究对话" />
             <UButton
               v-if="model?.configured"
               type="button"
+              :disabled="saving"
               color="error"
               variant="outline"
               :loading="clearing"
@@ -161,8 +163,7 @@ async function forget() {
         </form>
 
         <div class="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">
-          密钥只保存在当前后端进程内存中，关闭服务后清除；不会写入 SQLite、日志或回测记录。模型可回答问题或提出策略配置，
-          真实回测由后端在本地数据上执行。
+          密钥仅保留在本机服务内存，重启后需重新填写。使用模型时，接口会收到你的问题、近期对话和相关研究摘要。请勿输入账号、持仓等敏感信息。
         </div>
       </UCard>
 
@@ -175,8 +176,8 @@ async function forget() {
             <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">1</span><span>普通问题直接回答。策略不明确时，先追问具体需求。</span></li>
             <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">2</span><span>只评估因子时，展示本地计算的 IC，流程到此结束。</span></li>
             <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">3</span><span>需要回测时，模型在支持的因子与策略模板内选择配置。</span></li>
-            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">4</span><span>回测执行：后端校验配置后在本地执行，模型不运行代码。</span></li>
-            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">5</span><span>结论报告：模型根据真实回测指标撰写中文结论。</span></li>
+            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">4</span><span>本地执行回测。底仓 T+0 演练单独使用合成数据。</span></li>
+            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">5</span><span>日线回测完成后，可以在对话中打开净值与成交明细。</span></li>
           </ol>
         </UCard>
 

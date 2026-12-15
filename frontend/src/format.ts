@@ -1,3 +1,5 @@
+import type { Strategy } from '@/api/types'
+
 export type UiColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
 
 const currency = new Intl.NumberFormat('zh-CN', {
@@ -75,20 +77,17 @@ export function directionLabel(direction: string): string {
 
 export function strategyTypeLabel(type: string | undefined): string {
   return ({
+    factor_blend: '多因子等权组合',
     factor_rank: '因子排序组合',
     factor_threshold: '因子分位阈值',
     trend_following: '双均线趋势',
   } as Record<string, string>)[type ?? 'factor_rank'] ?? type ?? '策略'
 }
 
-export function strategyDetail(strategy: {
-  type?: string
-  factor?: string
-  direction?: string
-  percentile?: number
-  short_window?: number
-  long_window?: number
-}): string {
+export function strategyDetail(strategy: Strategy): string {
+  if (strategy.type === 'factor_blend') {
+    return strategy.components?.map(item => item.factor + '（' + directionLabel(item.direction) + '）').join(' + ') || '—'
+  }
   const kind = strategy.type ?? 'factor_rank'
   if (kind === 'trend_following') {
     return `${strategy.short_window}/${strategy.long_window} 日均线`
