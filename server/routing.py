@@ -50,8 +50,12 @@ def route(prompt: str, names: list[str], *, followup=False) -> dict:
         r"(?:用|按|对|把|将|基于|帮我|请).*(?:回测|调仓|做多|改成|改为)|"
         r"(?:策略|因子|动量|反转|双均线)回测[。！!]*$", text)
     if factor_request or action:
-        if re.search(r"t[+＋]?0|做t|日内|分钟", text):
-            return dialogue("clarify", "当前对话工作台只有日线模板，无法执行日内 T+0。要改为评估日线因子吗？")
+        if re.search(r"t[+＋]?0|做t", text):
+            if "合成" in text:
+                return {"intent": "t0"}
+            return dialogue("clarify", "当前底仓 T+0 仅支持合成演练。可以发送「运行合成底仓 T+0，阈值 100 bp」。")
+        if re.search(r"日内|分钟", text):
+            return dialogue("clarify", "日线工作台不支持分钟策略。是否需要了解合成底仓 T+0 演练？")
         if re.search(r"macd|rsi|网格|期货|配对交易|实时行情|布林带", text):
             return dialogue("clarify", "当前不支持该策略或数据。" + clarify)
         if any(name not in names for name in factors):
