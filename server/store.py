@@ -129,6 +129,28 @@ class BacktestStore:
         with self._connect() as con:
             return int(con.execute("SELECT count(*) FROM runs").fetchone()[0])
 
+    def recent_context(self, limit: int = 8) -> list[dict]:
+        """Last finished turns, oldest first, for the conversational planner."""
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT prompt, status, result, error FROM runs "
+                "WHERE status IN ('succeeded', 'failed') "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        items = []
+        for row in reversed(rows):
+            result = _load(row["result"], None) or {}
+            kind = result.get("kind") or ("research" if result.get("backtest_id") else "chat")
+            items.append({
+                "prompt": row["prompt"],
+                "status": row["status"],
+                "kind": kind,
+                "answer": str(result.get("answer") or row["error"] or "")[:800],
+                "strategy": result.get("strategy"),
+            })
+        return items
+
     # ---------- backtests ----------
 
     def save_backtest(self, run_id: str, strategy: dict, result: dict) -> str:

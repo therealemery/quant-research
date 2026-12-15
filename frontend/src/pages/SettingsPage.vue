@@ -77,7 +77,7 @@ async function forget() {
       <p class="text-sm font-medium text-emerald-700">Settings</p>
       <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">模型与数据</h2>
       <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-        配置一个兼容 Chat Completions 的模型接口，流水线会用它理解任务、选择因子、设计策略并撰写结论。未配置时使用内置规则。
+        配置兼容 Chat Completions 的模型接口，启用问答与策略设计。未配置时使用内置规则。
       </p>
     </div>
 
@@ -161,7 +161,7 @@ async function forget() {
         </form>
 
         <div class="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">
-          密钥只保存在当前后端进程内存中，关闭服务后清除；不会写入 SQLite、日志或回测记录。模型输出只作为策略配置和研究结论，
+          密钥只保存在当前后端进程内存中，关闭服务后清除；不会写入 SQLite、日志或回测记录。模型可回答问题或提出策略配置，
           真实回测由后端在本地数据上执行。
         </div>
       </UCard>
@@ -169,12 +169,12 @@ async function forget() {
       <div class="space-y-4">
         <UCard>
           <template #header>
-            <h3 class="text-sm font-semibold">流水线如何调用模型</h3>
+            <h3 class="text-sm font-semibold">模型如何处理请求</h3>
           </template>
           <ol class="space-y-3 text-sm text-slate-600">
-            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">1</span><span>理解任务：提取研究目标、预测期与理由。</span></li>
-            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">2</span><span>因子评估：DuckDB 计算 IC，结果作为上下文交给模型。</span></li>
-            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">3</span><span>策略设计：模型从白名单因子和固定组合模板中选择配置。</span></li>
+            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">1</span><span>普通问题直接回答。策略不明确时，先追问具体需求。</span></li>
+            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">2</span><span>只评估因子时，展示本地计算的 IC，流程到此结束。</span></li>
+            <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">3</span><span>需要回测时，模型在支持的因子与策略模板内选择配置。</span></li>
             <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">4</span><span>回测执行：后端校验配置后在本地执行，模型不运行代码。</span></li>
             <li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-medium text-emerald-700">5</span><span>结论报告：模型根据真实回测指标撰写中文结论。</span></li>
           </ol>

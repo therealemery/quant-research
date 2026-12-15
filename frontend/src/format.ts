@@ -72,3 +72,28 @@ export function stageStatusColor(status: string): UiColor {
 export function directionLabel(direction: string): string {
   return direction === 'high' ? '高值优先' : '低值优先'
 }
+
+export function strategyTypeLabel(type: string | undefined): string {
+  return ({
+    factor_rank: '因子排序组合',
+    factor_threshold: '因子分位阈值',
+    trend_following: '双均线趋势',
+  } as Record<string, string>)[type ?? 'factor_rank'] ?? type ?? '策略'
+}
+
+export function strategyDetail(strategy: {
+  type?: string
+  factor?: string
+  direction?: string
+  percentile?: number
+  short_window?: number
+  long_window?: number
+}): string {
+  const kind = strategy.type ?? 'factor_rank'
+  if (kind === 'trend_following') {
+    return `${strategy.short_window}/${strategy.long_window} 日均线`
+  }
+  const direction = strategy.direction ? ` · ${directionLabel(strategy.direction)}` : ''
+  const tail = kind === 'factor_threshold' ? ` · 前 ${strategy.percentile}%` : ''
+  return `${strategy.factor ?? '—'}${direction}${tail}`
+}

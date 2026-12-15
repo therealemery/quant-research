@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useToast } from '@nuxt/ui/composables'
 import { useOverviewQuery, useRunQuery, useRunsQuery, useStartRunMutation } from '@/api/queries'
@@ -12,6 +12,8 @@ const toast = useToast()
 const client = useQueryClient()
 const overview = useOverviewQuery()
 const overviewData = computed(() => overview.data.value)
+const outdated = computed(() => overviewData.value && !overviewData.value.conversation_routing)
+const canSend = computed(() => overviewData.value?.conversation_routing === true && !overview.isError.value)
 const runsQuery = useRunsQuery()
 const runs = computed(() => [...(runsQuery.data.value ?? [])].reverse())
 const runsPending = computed(() => runsQuery.isPending.value)
@@ -24,10 +26,24 @@ const starting = computed(() => startRun.isPending.value)
 const selectedRunId = computed(() => workspace.selectedRunId)
 const selectedRun = useRunQuery(selectedRunId)
 
+const showDetails = computed(() => selectedRun.data.value?.stages.some(stage =>
+  ['factor', 'strategy', 'backtest', 'report'].includes(stage.key),
+))
+const messageList = ref<HTMLElement>()
+watch(() => {
+  const last = runs.value.at(-1)
+  return last && last.id + last.status
+}, () => {
+  const list = messageList.value
+  if (list) list.scrollTop = list.scrollHeight
+}, { flush: 'post' })
+
 const examples = [
-  { label: '5 日反转', prompt: '研究一个 5 日反转因子，比较 5 日和 10 日调仓。' },
-  { label: '10 日动量', prompt: '用 10 日动量因子做多头部股票，每 5 个交易日调仓并回测。' },
-  { label: '聪明钱 Q', prompt: '分析聪明钱 Q 因子的预测能力，设计一个低换手策略。' },
+  { label: '如何开始？', prompt: '如何开始？' },
+  { label: '回测 5 日反转', prompt: '回测 5 日反转因子，每 5 个交易日调仓。' },
+  { label: '评估动量 IC', prompt: '只评估 10 日动量因子的 IC。' },
+  { label: '双均线回测', prompt: '回测 5 日和 20 日双均线趋势策略。' },
+  { label: '换策略', prompt: '我想测试其他的策略，有什么可选？' },
 ]
 
 watch(() => runsQuery.data.value, (list) => {
@@ -51,14 +67,14 @@ watch(() => selectedRun.data.value?.status, (status, previous) => {
 
 async function submit() {
   const text = workspace.draft.trim()
-  if (!text || starting.value) return
+  if (!text || starting.value || !canSend.value) return
   try {
     const run = await startRun.mutateAsync(text)
     workspace.draft = ''
     workspace.selectRun(run.id)
   } catch (error) {
     toast.add({
-      title: '无法启动研究',
+      title: '消息发送失败',
       description: error instanceof Error ? error.message : '请检查后端服务和输入内容。',
       color: 'error',
     })
@@ -83,16 +99,12 @@ function onFinished() {
   <div class="space-y-5">
     <div class="flex flex-col justify-between gap-3 md:flex-row md:items-end">
       <div>
-        <p class="text-sm font-medium text-emerald-700">LLM Research Pipeline</p>
         <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">研究对话</h2>
         <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          用自然语言描述你的因子或策略想法。流水线依次执行
-          <span class="font-medium text-slate-700">理解任务 → 因子评估 → 策略设计 → 回测执行 → 结论报告</span>，
-          每一步产物都会保留在运行记录中。
+          可以直接提问、单独评估因子，或指定策略进行回测。策略不明确时，助手会先请你补充信息。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <UBadge color="primary" variant="subtle" icon="i-lucide-workflow" label="5 步流水线" />
         <UBadge
           v-if="overviewData"
           color="neutral"
@@ -103,24 +115,32 @@ function onFinished() {
     </div>
 
     <UAlert
-      v-if="overviewData && !overviewData.model.configured"
+      v-if="outdated || overview.isError.value"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-info"
+      :title="outdated ? '当前后端版本过旧，请重启工作台' : '暂时无法连接工作台'"
+      :description="outdated ? '旧服务会将普通问题也提交回测。已暂停发送，请重启工作台后刷新页面。' : '请检查服务是否已启动，然后刷新页面。'"
+    />
+    <UAlert
+      v-else-if="overviewData && !overviewData.model.configured"
       color="warning"
       variant="subtle"
       icon="i-lucide-info"
       title="当前未配置模型"
-      description="现在会用内置规则跑通完整流水线；配置 Chat Completions 兼容接口后，由 LLM 理解任务、选择因子、设计策略并撰写结论。"
+      description="内置规则支持使用指引、因子评估和模板回测。配置模型后可进行开放问答。"
     >
       <template #actions>
         <UButton to="/settings" size="xs" color="warning" variant="soft" label="去配置模型" />
       </template>
     </UAlert>
 
-    <div class="grid gap-4 xl:h-[calc(100dvh-12.5rem)] xl:min-h-[600px] xl:grid-cols-[minmax(0,1fr)_440px]">
+    <div class="grid gap-4 xl:h-[calc(100dvh-12.5rem)] xl:min-h-[600px]" :class="{ 'xl:grid-cols-[minmax(0,1fr)_440px]': showDetails }">
       <UCard
         class="min-h-[560px] xl:min-h-0"
         :ui="{ root: 'flex h-full min-h-0 flex-col', body: 'flex min-h-0 flex-1 flex-col p-0' }"
       >
-        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+        <div ref="messageList" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           <div v-if="runsPending" class="space-y-4">
             <USkeleton class="ml-auto h-10 w-2/3" />
             <USkeleton class="h-28 w-full" />
@@ -138,9 +158,9 @@ function onFinished() {
               <UIcon name="i-lucide-sparkles" class="size-7" />
             </span>
             <div>
-              <h3 class="text-base font-semibold text-slate-900">开始一次量化研究</h3>
+              <h3 class="text-base font-semibold text-slate-900">想了解什么？</h3>
               <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-                在下方输入你的研究想法，也可以点击一条示例填入。流水线会评估本地因子、设计排序组合策略并执行回测。
+                输入问题，或点击下方示例，修改后发送。
               </p>
             </div>
           </div>
@@ -168,9 +188,6 @@ function onFinished() {
               @click="workspace.draft = example.prompt"
             />
           </div>
-          <p class="mb-2 text-xs text-slate-400">
-            示例：研究一个 5 日反转因子，比较 5 日和 10 日调仓。
-          </p>
           <UFormField name="prompt">
             <UTextarea
               v-model="workspace.draft"
@@ -179,17 +196,17 @@ function onFinished() {
               autoresize
               :maxlength="2000"
               :disabled="starting"
-              placeholder="例如：研究一个 5 日反转因子，比较 5 日和 10 日调仓，给出回测结果。"
+              placeholder="输入问题、因子评估需求或回测指令…"
               @keydown="onKeydown"
             />
           </UFormField>
           <div class="mt-2 flex items-center justify-between gap-3">
-            <p class="text-xs text-slate-400">Ctrl/⌘ + Enter 发送 · 每次提交启动一轮完整流水线</p>
+            <p class="text-xs text-slate-400">Ctrl/⌘ + Enter 发送</p>
             <UButton
               icon="i-lucide-send"
               :loading="starting"
-              :disabled="!workspace.draft.trim()"
-              label="开始研究"
+              :disabled="!workspace.draft.trim() || !canSend"
+              label="发送"
               @click="submit"
             />
           </div>
@@ -197,14 +214,14 @@ function onFinished() {
       </UCard>
 
       <UCard
+        v-if="showDetails && workspace.selectedRunId"
         class="min-h-[420px] xl:min-h-0"
         :ui="{ root: 'flex h-full min-h-0 flex-col', body: 'min-h-0 flex-1 overflow-y-auto p-4 sm:p-5' }"
       >
         <template #header>
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold">流水线详情</h3>
+            <h3 class="text-sm font-semibold">{{ selectedRun.data.value?.result?.kind === 'factor' ? '因子评估详情' : '研究详情' }}</h3>
             <UBadge
-              v-if="workspace.selectedRunId"
               color="neutral"
               variant="subtle"
               size="sm"
@@ -213,14 +230,9 @@ function onFinished() {
           </div>
         </template>
         <RunInspector
-          v-if="workspace.selectedRunId"
           :run-id="workspace.selectedRunId"
           @finished="onFinished"
         />
-        <div v-else class="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 text-center text-sm text-slate-400">
-          <UIcon name="i-lucide-list-tree" class="size-8" />
-          <p>输入研究需求后，这里会实时展示<br>每一步的进度与产物。</p>
-        </div>
       </UCard>
     </div>
   </div>

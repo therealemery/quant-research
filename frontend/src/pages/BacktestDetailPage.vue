@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useBacktestQuery, useOverviewQuery, useReviewQuery, useRunQuery } from '@/api/queries'
-import { directionLabel, money, percent, ratio, shortTime } from '@/format'
+import { directionLabel, money, percent, ratio, shortTime, strategyDetail, strategyTypeLabel } from '@/format'
 import EquityChart from '@/components/EquityChart.vue'
 import KlineReview from '@/components/KlineReview.vue'
 
@@ -51,12 +51,8 @@ const reviewError = computed(() => {
         <p class="mt-1 font-mono text-xs text-slate-400">{{ id }}</p>
       </div>
       <div v-if="backtest" class="flex flex-wrap items-center gap-2">
-        <UBadge color="primary" variant="subtle" :label="backtest.strategy.factor" />
-        <UBadge
-          :color="backtest.strategy.direction === 'high' ? 'success' : 'warning'"
-          variant="subtle"
-          :label="directionLabel(backtest.strategy.direction)"
-        />
+        <UBadge color="primary" variant="subtle" :label="strategyTypeLabel(backtest.strategy.type)" />
+        <UBadge color="neutral" variant="subtle" :label="strategyDetail(backtest.strategy)" />
         <UBadge color="neutral" variant="subtle" :label="`创建于 ${shortTime(backtest.created_at)}`" />
       </div>
     </div>
@@ -119,17 +115,41 @@ const reviewError = computed(() => {
           </template>
           <dl class="grid grid-cols-2 gap-3 text-sm">
             <div>
-              <dt class="text-xs text-slate-400">因子</dt>
-              <dd class="mt-0.5 font-medium">{{ backtest.strategy.factor }}</dd>
+              <dt class="text-xs text-slate-400">模板</dt>
+              <dd class="mt-0.5 font-medium">{{ strategyTypeLabel(backtest.strategy.type) }}</dd>
             </div>
-            <div>
-              <dt class="text-xs text-slate-400">方向</dt>
-              <dd class="mt-0.5 font-medium">{{ directionLabel(backtest.strategy.direction) }}</dd>
-            </div>
-            <div>
-              <dt class="text-xs text-slate-400">持仓</dt>
-              <dd class="mt-0.5 font-medium">前 {{ backtest.strategy.top_n }} 只，等权</dd>
-            </div>
+            <template v-if="(backtest.strategy.type ?? 'factor_rank') !== 'trend_following'">
+              <div>
+                <dt class="text-xs text-slate-400">因子</dt>
+                <dd class="mt-0.5 font-medium">{{ backtest.strategy.factor }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">方向</dt>
+                <dd class="mt-0.5 font-medium">{{ directionLabel(backtest.strategy.direction ?? 'high') }}</dd>
+              </div>
+              <div v-if="(backtest.strategy.type ?? 'factor_rank') === 'factor_threshold'">
+                <dt class="text-xs text-slate-400">持仓范围</dt>
+                <dd class="mt-0.5 font-medium">排名前 {{ backtest.strategy.percentile }}%，等权</dd>
+              </div>
+              <div v-else>
+                <dt class="text-xs text-slate-400">持仓</dt>
+                <dd class="mt-0.5 font-medium">前 {{ backtest.strategy.top_n }} 只，等权</dd>
+              </div>
+            </template>
+            <template v-else>
+              <div>
+                <dt class="text-xs text-slate-400">短期均线</dt>
+                <dd class="mt-0.5 font-medium">{{ backtest.strategy.short_window }} 日</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">长期均线</dt>
+                <dd class="mt-0.5 font-medium">{{ backtest.strategy.long_window }} 日</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">持仓</dt>
+                <dd class="mt-0.5 font-medium">前 {{ backtest.strategy.top_n }} 只，等权</dd>
+              </div>
+            </template>
             <div>
               <dt class="text-xs text-slate-400">调仓</dt>
               <dd class="mt-0.5 font-medium">每 {{ backtest.strategy.rebalance_days }} 个交易日</dd>
@@ -145,7 +165,7 @@ const reviewError = computed(() => {
           </dl>
           <p v-if="rationale" class="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">{{ rationale }}</p>
           <p class="mt-3 text-xs leading-5 text-slate-400">
-            简化回测：收盘后按因子排序，下一交易日开盘调仓，按 100 股整手成交并计入单边成本；未模拟涨跌停、停牌、申赎和真实撮合。
+            简化回测：收盘后按因子或均线信号排序，下一交易日开盘调仓，按 100 股整手成交并计入单边成本；未模拟涨跌停、停牌、申赎和真实撮合。
           </p>
         </UCard>
       </div>

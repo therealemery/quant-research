@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useBacktestsQuery } from '@/api/queries'
-import { directionLabel, percent, ratio, shortTime } from '@/format'
+import { percent, ratio, shortTime, strategyDetail, strategyTypeLabel } from '@/format'
 
 const query = useBacktestsQuery()
 const backtests = computed(() => query.data.value ?? [])
@@ -19,7 +19,7 @@ const errorMessage = computed(() => {
         <p class="text-sm font-medium text-emerald-700">Backtests</p>
         <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">回测记录</h2>
         <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          每次流水线运行都会把策略与回测证据保存到 SQLite。回测结果不常变化，详情由 TanStack Query 缓存。
+          这里保存已执行的策略回测。问答、补充信息和单独的因子评估不会产生回测记录。
         </p>
       </div>
       <UBadge color="neutral" variant="subtle" :label="`${backtests.length} 条记录`" />
@@ -51,8 +51,7 @@ const errorMessage = computed(() => {
           <thead class="bg-slate-50 text-xs text-slate-500">
             <tr>
               <th class="px-5 py-3 font-medium">创建时间</th>
-              <th class="px-5 py-3 font-medium">因子</th>
-              <th class="px-5 py-3 font-medium">方向</th>
+              <th class="px-5 py-3 font-medium">策略</th>
               <th class="px-5 py-3 font-medium">调仓</th>
               <th class="px-5 py-3 font-medium">总收益</th>
               <th class="px-5 py-3 font-medium">超额收益</th>
@@ -68,15 +67,11 @@ const errorMessage = computed(() => {
                 <p>{{ shortTime(item.created_at) }}</p>
                 <p class="mt-0.5 font-mono text-[11px] text-slate-400">{{ item.id }}</p>
               </td>
-              <td class="px-5 py-3.5 font-medium">{{ item.strategy.factor }}</td>
               <td class="px-5 py-3.5">
-                <UBadge
-                  :color="item.strategy.direction === 'high' ? 'success' : 'warning'"
-                  variant="subtle"
-                  :label="directionLabel(item.strategy.direction)"
-                />
+                <p class="font-medium">{{ strategyTypeLabel(item.strategy.type) }}</p>
+                <p class="mt-0.5 text-xs text-slate-400">{{ strategyDetail(item.strategy) }}</p>
               </td>
-              <td class="px-5 py-3.5 whitespace-nowrap">{{ item.strategy.rebalance_days }} 日 / 前 {{ item.strategy.top_n }} 只</td>
+              <td class="px-5 py-3.5 whitespace-nowrap">每 {{ item.strategy.rebalance_days }} 日</td>
               <td class="px-5 py-3.5 font-medium" :class="item.metrics.total_return >= 0 ? 'text-emerald-700' : 'text-red-600'">
                 {{ percent(item.metrics.total_return) }}
               </td>
