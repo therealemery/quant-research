@@ -5,18 +5,15 @@ import math
 import statistics
 
 
+STRATEGY_TYPES = ("factor_rank", "factor_threshold", "trend_following")
+
+
 def validate_strategy(config: dict, available_factors: list[str], symbol_count: int) -> dict:
     if not isinstance(config, dict):
         raise ValueError("策略配置必须是一个 JSON 对象")
-    factor = config.get("factor")
-    if not isinstance(factor, str) or factor not in available_factors:
-        raise ValueError("策略选择的因子不在当前可用因子中")
-    direction = config.get("direction")
-    if direction not in {"high", "low"}:
-        raise ValueError("策略方向必须为 high 或 low")
-    top_n = config.get("top_n", 3)
-    if type(top_n) is not int or not 1 <= top_n <= max(1, symbol_count):
-        raise ValueError(f"持仓数量 top_n 需为 1 至 {max(1, symbol_count)} 的整数")
+    kind = config.get("type", "factor_rank")
+    if kind not in STRATEGY_TYPES:
+        raise ValueError("不支持的策略模板")
     rebalance = config.get("rebalance_days", 5)
     if type(rebalance) is not int or not 1 <= rebalance <= 60:
         raise ValueError("调仓周期需为 1 至 60 的整数")
@@ -28,14 +25,38 @@ def validate_strategy(config: dict, available_factors: list[str], symbol_count: 
     if isinstance(initial_cash, bool) or not isinstance(initial_cash, (int, float)) \
             or not math.isfinite(initial_cash) or not 100_000 <= initial_cash <= 1_000_000_000:
         raise ValueError("初始资金需在 100000 至 1000000000 之间")
-    return {
-        "factor": factor,
-        "direction": direction,
-        "top_n": top_n,
+    common = {
+        "type": kind,
         "rebalance_days": rebalance,
         "cost_bps": float(cost),
         "initial_cash": float(initial_cash),
     }
+    if kind in {"factor_rank", "factor_threshold"}:
+        factor = config.get("factor")
+        if not isinstance(factor, str) or factor not in available_factors:
+            raise ValueError("策略选择的因子不在当前可用因子中")
+        direction = config.get("direction")
+        if direction not in {"high", "low"}:
+            raise ValueError("策略方向必须为 high 或 low")
+        if kind == "factor_rank":
+            top_n = config.get("top_n", 3)
+            if type(top_n) is not int or not 1 <= top_n <= max(1, symbol_count):
+                raise ValueError(f"持仓数量 top_n 需为 1 至 {max(1, symbol_count)} 的整数")
+            return {**common, "factor": factor, "direction": direction, "top_n": top_n}
+        percentile = config.get("percentile", 20)
+        if type(percentile) is not int or not 1 <= percentile <= 100:
+            raise ValueError("因子分位数阈值 percentile 需为 1 至 100 的整数")
+        return {**common, "factor": factor, "direction": direction, "percentile": percentile}
+    short_window = config.get("short_window", 5)
+    long_window = config.get("long_window", 20)
+    if type(short_window) is not int or not 2 <= short_window <= 60:
+        raise ValueError("短期均线窗口 short_window 需为 2 至 60 的整数")
+    if type(long_window) is not int or not 3 <= long_window <= 120 or long_window <= short_window:
+        raise ValueError("长期均线窗口 long_window 需为 3 至 120 且大于 short_window")
+    top_n = config.get("top_n", 3)
+    if type(top_n) is not int or not 1 <= top_n <= max(1, symbol_count):
+        raise ValueError(f"持仓数量 top_n 需为 1 至 {max(1, symbol_count)} 的整数")
+    return {**common, "short_window": short_window, "long_window": long_window, "top_n": top_n}
 
 
 def _round(value, digits: int = 6):
@@ -46,7 +67,8 @@ def run_backtest(data, strategy: dict) -> dict:
     """Execute factor ranking at close t and rebalance at open t+1."""
     available = data.factor_names()
     config = validate_strategy(strategy, available, data.symbol_count())
-    factor = data.factor_values(config["factor"])
+    strategy_type = config["type"]
+    factor = data.factor_values(config["factor"]) if strategy_type in {"factor_rank", "factor_threshold"} else {}
     rows = data.daily_rows()
     if not rows:
         raise ValueError("当前没有可用日线数据")
@@ -59,6 +81,7 @@ def run_backtest(data, strategy: dict) -> dict:
     positions: dict[str, int] = {}
     trades: list[dict] = []
     equity: list[dict] = []
+    close_history: dict[str, list[float]] = {code: [] for code in codes}
     first_close: dict[str, float] = {}
     for code in codes:
         for day in dates:
@@ -82,19 +105,38 @@ def run_backtest(data, strategy: dict) -> dict:
             signal_day = dates[index - 1]
             open_prices: dict[str, float] = {}
             candidates: list[tuple[float, str]] = []
-            for code in codes:
-                bar = bars.get((day, code))
-                if not bar or bar["open"] <= 0:
-                    continue
-                value = factor.get((signal_day, code))
-                if value is None:
-                    continue
-                open_prices[code] = bar["open"]
-                candidates.append((value, code))
+            if strategy_type == "trend_following":
+                for code in codes:
+                    bar = bars.get((day, code))
+                    if not bar or bar["open"] <= 0:
+                        continue
+                    history = close_history[code]
+                    if len(history) < config["long_window"]:
+                        continue
+                    short_ma = statistics.fmean(history[-config["short_window"]:])
+                    long_ma = statistics.fmean(history[-config["long_window"]:])
+                    if long_ma > 0 and short_ma > long_ma:
+                        open_prices[code] = bar["open"]
+                        candidates.append((short_ma / long_ma - 1, code))
+            else:
+                for code in codes:
+                    bar = bars.get((day, code))
+                    if not bar or bar["open"] <= 0:
+                        continue
+                    value = factor.get((signal_day, code))
+                    if value is None:
+                        continue
+                    open_prices[code] = bar["open"]
+                    candidates.append((value, code))
             if candidates:
+                reverse = True if strategy_type == "trend_following" else config["direction"] == "high"
                 candidates.sort(key=lambda item: (item[0], item[1]),
-                                reverse=config["direction"] == "high")
-                target = [code for _, code in candidates[:config["top_n"]]]
+                                reverse=reverse)
+                if strategy_type == "factor_threshold":
+                    count = max(1, math.ceil(len(candidates) * config["percentile"] / 100))
+                    target = [code for _, code in candidates[:count]]
+                else:
+                    target = [code for _, code in candidates[:config["top_n"]]]
                 # Close positions that are no longer selected.
                 for code in list(positions):
                     if code in target:
@@ -170,6 +212,10 @@ def run_backtest(data, strategy: dict) -> dict:
             "equity": round(equity_value, 2),
             "benchmark": round(benchmark, 4),
         })
+        for code in codes:
+            bar = bars.get((day, code))
+            if bar and bar["close"] > 0:
+                close_history[code].append(bar["close"])
 
     values = [row["equity"] for row in equity]
     returns = [values[i] / values[i - 1] - 1 for i in range(1, len(values)) if values[i - 1] > 0]

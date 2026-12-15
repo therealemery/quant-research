@@ -27,7 +27,7 @@ const items = [
       </span>
       <span>
         <span class="block text-base font-semibold text-white">Quant Research</span>
-        <span class="block text-xs text-slate-400">LLM 研究流水线</span>
+        <span class="block text-xs text-slate-400">量化研究工作台</span>
       </span>
     </RouterLink>
 
@@ -62,7 +62,7 @@ const items = [
       </div>
       <p v-if="model?.configured" class="truncate">当前模型：{{ model.model }}</p>
       <p v-else class="leading-5">
-        在“模型设置”中配置 Chat Completions 兼容接口后，由 LLM 进行流水线决策。
+        在“模型设置”中配置兼容接口，启用模型问答。
       </p>
     </div>
   </div>

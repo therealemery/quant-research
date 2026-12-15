@@ -28,10 +28,17 @@ function chipClass(status: string): string {
         <div class="flex flex-wrap items-center gap-2">
           <UBadge :color="runStatusColor(run.status)" variant="subtle" size="sm" :label="runStatusLabel(run.status)" />
           <UBadge color="neutral" variant="subtle" size="sm" :label="run.mode === 'llm' ? 'LLM' : '内置规则'" />
+          <UBadge
+            v-if="run.result?.kind === 'clarify'"
+            color="warning"
+            variant="subtle"
+            size="sm"
+            label="需要补充"
+          />
           <span class="text-[11px] text-slate-400">{{ shortTime(run.created_at) }}</span>
         </div>
 
-        <div class="mt-2 flex flex-wrap gap-1.5">
+        <div v-if="run.stages.some(stage => stage.key === 'factor' || stage.key === 'backtest')" class="mt-2 flex flex-wrap gap-1.5">
           <span
             v-for="stage in run.stages"
             :key="stage.key"
@@ -44,32 +51,44 @@ function chipClass(status: string): string {
         </div>
 
         <p v-if="run.status === 'running' || run.status === 'queued'" class="mt-3 text-sm text-slate-500">
-          正在执行流水线…
+          正在处理…
         </p>
         <p v-else-if="run.error" class="mt-3 text-sm text-red-600">{{ run.error }}</p>
         <template v-else-if="run.result">
-          <p class="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{{ run.result.answer }}</p>
-          <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-            <span class="font-medium text-slate-900">{{ percent(run.result.metrics.total_return) }}</span>
-            <span>回撤 {{ percent(run.result.metrics.max_drawdown) }}</span>
-            <span>夏普 {{ ratio(run.result.metrics.sharpe) }}</span>
-          </div>
-          <div class="mt-3 flex flex-wrap gap-2">
+          <p class="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700" :class="{ 'line-clamp-4': run.result.backtest_id }">{{ run.result.answer }}</p>
+          <template v-if="run.result.metrics && run.result.backtest_id">
+            <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+              <span class="font-medium text-slate-900">{{ percent(run.result.metrics.total_return) }}</span>
+              <span>回撤 {{ percent(run.result.metrics.max_drawdown) }}</span>
+              <span>夏普 {{ ratio(run.result.metrics.sharpe) }}</span>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <UButton
+                size="xs"
+                variant="soft"
+                color="neutral"
+                icon="i-lucide-list-tree"
+                label="查看研究详情"
+                @click="$emit('select', run.id)"
+              />
+              <UButton
+                size="xs"
+                variant="soft"
+                color="primary"
+                icon="i-lucide-chart-column"
+                label="回测详情"
+                :to="`/backtests/${run.result.backtest_id}`"
+              />
+            </div>
+          </template>
+          <div v-else-if="run.result.kind === 'factor'" class="mt-3">
             <UButton
               size="xs"
               variant="soft"
               color="neutral"
               icon="i-lucide-list-tree"
-              label="查看流水线"
+              label="查看因子评估"
               @click="$emit('select', run.id)"
-            />
-            <UButton
-              size="xs"
-              variant="soft"
-              color="primary"
-              icon="i-lucide-chart-column"
-              label="回测详情"
-              :to="`/backtests/${run.result.backtest_id}`"
             />
           </div>
         </template>

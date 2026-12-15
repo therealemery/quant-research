@@ -13,9 +13,13 @@ export interface Stage {
 }
 
 export interface Strategy {
-  factor: string
-  direction: 'high' | 'low'
-  top_n: number
+  type?: 'factor_rank' | 'factor_threshold' | 'trend_following' | string
+  factor?: string
+  direction?: 'high' | 'low'
+  top_n?: number
+  percentile?: number
+  short_window?: number
+  long_window?: number
   rebalance_days: number
   cost_bps: number
   initial_cash: number
@@ -40,13 +44,14 @@ export interface Metrics {
 }
 
 export interface RunResult {
+  kind?: 'research' | 'chat' | 'clarify' | 'factor'
   answer: string
-  backtest_id: string
-  factor: string
-  strategy: Strategy
-  metrics: Metrics
-  understanding: { objective: string; horizon: number; rationale: string }
-  rationale: string
+  backtest_id?: string
+  factor?: string | null
+  strategy?: Strategy
+  metrics?: Metrics
+  understanding?: { objective: string; horizon: number; rationale: string }
+  rationale?: string
 }
 
 export interface Run {
@@ -147,6 +152,7 @@ export interface ModelView {
 }
 
 export interface Overview {
+  conversation_routing?: boolean
   data: DataOverview
   model: ModelView
   runs: number

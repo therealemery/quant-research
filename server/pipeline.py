@@ -1,4 +1,4 @@
-"""Research pipeline: understand -> evaluate factors -> design strategy -> backtest -> report."""
+"""Research pipeline: converse or run understand -> factor -> strategy -> backtest -> report."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -6,34 +6,39 @@ from threading import Thread
 
 from .engine import run_backtest, validate_strategy
 from .llm import HeuristicPlanner, LLMPlanner
+from .routing import route
 
-STAGES = [
-    ("understand", "理解任务"),
-    ("factor", "因子评估"),
-    ("strategy", "策略设计"),
-    ("backtest", "回测执行"),
-    ("report", "结论报告"),
-]
+STAGE_TITLES = {
+    "understand": "理解任务",
+    "answer": "直接回答",
+    "clarify": "请求补充",
+    "factor": "因子评估",
+    "strategy": "策略设计",
+    "backtest": "回测执行",
+    "report": "结论报告",
+}
+RESEARCH_STAGES = ("factor", "strategy", "backtest", "report")
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def make_stage(key: str) -> dict:
+    return {
+        "key": key,
+        "title": STAGE_TITLES[key],
+        "status": "pending",
+        "summary": "",
+        "details": None,
+        "error": None,
+        "started_at": None,
+        "finished_at": None,
+    }
+
+
 def initial_stages() -> list[dict]:
-    return [
-        {
-            "key": key,
-            "title": title,
-            "status": "pending",
-            "summary": "",
-            "details": None,
-            "error": None,
-            "started_at": None,
-            "finished_at": None,
-        }
-        for key, title in STAGES
-    ]
+    return [make_stage("understand")]
 
 
 class Pipeline:
@@ -49,15 +54,16 @@ class Pipeline:
         config = self.model_settings.config()
         mode = "llm" if config else "heuristic"
         model = config.model if config else ""
+        history = self.store.recent_context(8)
         run = self.store.create_run(text, mode, model, initial_stages())
         self.store.update_run(run["id"], status="running")
         Thread(
-            target=self._execute, args=(run["id"], text, config),
+            target=self._execute, args=(run["id"], text, config, history),
             daemon=True, name=f"research-{run['id']}",
         ).start()
         return self.store.get_run(run["id"])
 
-    def _execute(self, run_id: str, prompt: str, config) -> None:
+    def _execute(self, run_id: str, prompt: str, config, history: list[dict]) -> None:
         stages = initial_stages()
         active = {"key": None}
         planner = LLMPlanner(config) if config else HeuristicPlanner()
@@ -81,18 +87,71 @@ class Pipeline:
                     break
             save()
 
+        def append_pending(keys) -> None:
+            for key in keys:
+                stages.append(make_stage(key))
+            save()
+
+        def finish_dialogue(key: str, text: str, kind: str) -> None:
+            append_pending([key])
+            begin(key)
+            finish(key, text, {"text": text, "intent": kind})
+            active["key"] = None
+            self.store.update_run(
+                run_id,
+                status="succeeded",
+                stages=stages,
+                finished_at=_now(),
+                error=None,
+                result={"kind": kind, "answer": text},
+            )
+
         try:
             begin("understand")
-            understanding = planner.understand(prompt)
+            names = self.data.factor_names()
+            previous = any(turn.get("strategy") for turn in history)
+            understanding = route(prompt, names, followup=bool(config and previous))
+            # A model may decline execution, but may never escalate a question into a trade study.
+            if config and understanding["intent"] != "factor":
+                proposal = planner.understand(prompt, history, names)
+                if proposal["intent"] != "research" or understanding["intent"] == "research":
+                    understanding = proposal
+            intent = understanding["intent"]
+            if intent in {"chat", "clarify"}:
+                finish(
+                    "understand",
+                    "识别为普通对话，未启动回测" if intent == "chat" else "识别为需要补充信息，未启动回测",
+                    understanding,
+                )
+                finish_dialogue(
+                    "answer" if intent == "chat" else "clarify",
+                    understanding["reply"], intent,
+                )
+                return
+
             finish(
                 "understand",
                 understanding["objective"],
                 {"objective": understanding["objective"], "horizon": understanding["horizon"],
-                 "rationale": understanding["rationale"]},
+                 "rationale": understanding["rationale"], "reply": understanding.get("reply", "")},
             )
+            append_pending(["factor"] if intent == "factor" else RESEARCH_STAGES)
 
             begin("factor")
             factors = self.data.evaluate_factors(understanding["horizon"])
+            if intent == "factor":
+                requested = understanding["requested"]
+                rows = [item for item in factors if not requested or item["name"] in requested]
+                lines = [f"预测期 {understanding['horizon']} 个交易日，仅评估因子，未启动回测。"]
+                for row in rows:
+                    ic = row.get("mean_ic")
+                    value = "暂无有效数据" if ic is None else f"{ic:.4f}"
+                    lines.append(f"{row['label']} · 平均 IC {value} · 有效天数 {row['days']}")
+                answer = "\n".join(lines)
+                finish("factor", answer, {"horizon": understanding["horizon"], "factors": rows})
+                self.store.update_run(run_id, status="succeeded", stages=stages, finished_at=_now(),
+                                      result={"kind": "factor", "answer": answer}, error=None)
+                return
             usable = [item for item in factors if item.get("mean_ic") is not None]
             if not usable:
                 raise ValueError("当前数据没有可用于评估的因子")
@@ -105,16 +164,30 @@ class Pipeline:
             )
 
             begin("strategy")
-            chosen = planner.choose_strategy(prompt, understanding, factors, self.data.symbol_count())
+            chosen = planner.choose_strategy(
+                prompt, history, understanding, factors, self.data.symbol_count())
             rationale = str(chosen.pop("rationale", "")).strip()
             strategy = validate_strategy(chosen, self.data.factor_names(), self.data.symbol_count())
-            finish(
-                "strategy",
-                f"因子 {strategy['factor']}，{'高值优先' if strategy['direction'] == 'high' else '低值优先'}，"
-                f"持有前 {strategy['top_n']} 只，每 {strategy['rebalance_days']} 个交易日调仓，"
-                f"成本 {strategy['cost_bps']:g} bp",
-                {"config": strategy, "rationale": rationale},
-            )
+            kind = strategy["type"]
+            if kind == "trend_following":
+                summary = (
+                    f"双均线趋势 {strategy['short_window']}/{strategy['long_window']} 日，"
+                    f"持有前 {strategy['top_n']} 只，每 {strategy['rebalance_days']} 个交易日调仓，"
+                    f"成本 {strategy['cost_bps']:g} bp"
+                )
+            elif kind == "factor_threshold":
+                summary = (
+                    f"因子 {strategy['factor']}，{'高值优先' if strategy['direction'] == 'high' else '低值优先'}，"
+                    f"持有前 {strategy['percentile']}%，每 {strategy['rebalance_days']} 个交易日调仓，"
+                    f"成本 {strategy['cost_bps']:g} bp"
+                )
+            else:
+                summary = (
+                    f"因子 {strategy['factor']}，{'高值优先' if strategy['direction'] == 'high' else '低值优先'}，"
+                    f"持有前 {strategy['top_n']} 只，每 {strategy['rebalance_days']} 个交易日调仓，"
+                    f"成本 {strategy['cost_bps']:g} bp"
+                )
+            finish("strategy", summary, {"config": strategy, "rationale": rationale})
 
             begin("backtest")
             result = run_backtest(self.data, strategy)
@@ -132,6 +205,7 @@ class Pipeline:
             answer = planner.report(prompt, understanding, factors, strategy, metrics)
             finish("report", answer[:500], {"text": answer})
 
+            active["key"] = None
             self.store.update_run(
                 run_id,
                 status="succeeded",
@@ -139,9 +213,10 @@ class Pipeline:
                 finished_at=_now(),
                 error=None,
                 result={
+                    "kind": "research",
                     "answer": answer,
                     "backtest_id": backtest_id,
-                    "factor": strategy["factor"],
+                    "factor": strategy.get("factor"),
                     "strategy": strategy,
                     "metrics": metrics,
                     "understanding": understanding,

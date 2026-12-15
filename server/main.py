@@ -16,7 +16,7 @@ from .store import BacktestStore
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = ROOT / "web"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
@@ -71,6 +71,7 @@ def create_app(data_root: Path | str | None = None, seed_source: str = "auto") -
     @app.get("/api/overview")
     def overview():
         return {
+            "conversation_routing": True,
             "data": data.overview(),
             "model": settings.view(),
             "runs": store.count_runs(),
