@@ -18,21 +18,27 @@ python3.11 -m venv --without-pip .venv
 
 演示在临时目录完成预注册、研究、独立终审模拟及日结重放。输出中的 PASS 只表示合成用例通过。真实交易接口不在本版本范围内。可选的 Qlib 和 RD-Agent 集成需要[独立环境](integrations/env/README.md)，系统级隔离验收需要 macOS。
 
-## 本地研究工作台（V1.1）
+## 本地研究工作台（V1.2）
+
+工作台需要 FastAPI 等依赖；核心离线演示仍然只需要 Python 3.11 标准库。首次使用请安装：
 
 ```sh
-.venv/bin/python workbench.py --open
+.venv/bin/python -m ensurepip --upgrade
+.venv/bin/python -m pip install -r requirements-workbench.txt
+# 或：uv pip install --python .venv/bin/python -r requirements-workbench.txt
 ```
 
-也可以双击 `启动工作台.command`。工作台只监听 `127.0.0.1:8765`，账本默认在 `.local/workbench/ledger.sqlite3`，首次启动会写入内置合成样例。使用 `--demo-root 临时目录` 可以在独立账本中试用，`--port` 可更换端口。
+启动并打开面板：
 
-- 总览：账本概况、研究族额度、日结证据曲线和临时账本的合成演练。
-- 研究计划：新建研究并登记阈值与统计门槛，运行下一轮；中断的试验需确认工作进程退出后填写原因恢复。
-- 全部试验：按账本顺序列出所有试验，详情包含逐笔成交、日结曲线、证据摘要；通过开发期判定的候选可在详情中冻结。
-- 因子快照：按已登记指纹读取本机 `.local/snapshots/dev/` 中的开发分区，缺失值保持缺失。
-- 模型助手：可选配置兼容非流式 Chat Completions 的接口，只在点击测试或生成草案时调用模型。密钥只保存在当前进程内存中，不写账本；模型输出只作为草案，不会自动登记或执行代码。
+```sh
+.venv/bin/python -m server.cli --open
+```
 
-前端源码在 `frontend/`，使用 Vue 3 + Vite，源码改动后执行以下命令重新生成 `web/` 中的静态产物（构建需 Node.js 22.12+）；只使用工作台不需要安装 Node.js。
+也可以双击 `启动工作台.command`。工作台只监听 `127.0.0.1:8765`，数据默认在 `.local/workbench`，首次启动自动把已登记开发快照或内置合成数据写入 Parquet/DuckDB，并把运行与回测记录写入 SQLite。`--data-root 目录`、`--port` 和 `--source auto|snapshot|synthetic` 可覆盖默认值。
+
+在面板中直接用自然语言提出研究需求，流水线依次完成：理解任务 → 因子评估 → 策略设计 → 回测执行 → 结论报告。未配置模型时由内置规则跑通流程；在“模型设置”配置 Chat Completions 兼容接口后，由 LLM 完成理解、因子选择、策略配置与结论；密钥只保存在后端进程内存中。回测详情用 ECharts 展示净值、用 KLineChart 展示日线与买卖点；因子库展示 DuckDB 计算的 IC。
+
+前端源码在 `frontend/`，使用 Vue 3 + TypeScript + Vite + Vue Router + Pinia + Nuxt UI + TanStack Query + ECharts + KLineChart，后端是 FastAPI。源码改动后执行以下命令重新生成 `web/` 中的静态产物（构建需 Node.js 22.12+）；只使用工作台不需要安装 Node.js。
 
 ```sh
 cd frontend
@@ -40,13 +46,13 @@ npm install
 npm run build
 ```
 
-工作台的边界与验证方式见[研究说明](docs/workbench.md)。
+工作台的边界、接口与验证方式见[研究说明](docs/workbench.md)。
 
 ## 项目文档
 
 [架构与职责](docs/architecture.md) · [开发规范](docs/development.md) · [阶段验收与进度](docs/acceptance.md)
 
-V0.1 至 V1.0 已验收。策略评测、终审和模拟交易只用合成数据，聪明钱因子的数值对照另在一份真实开发快照上复跑过。模型凭证、独立审核人和真实研究规格需要项目负责人决定，列在验收文档末尾。
+V0.1 至 V1.0 已验收；V1.2 增加本地研究工作台与 LLM 流水线。策略评测、终审和模拟交易只用合成数据，聪明钱因子的数值对照另在一份真实开发快照上复跑过。模型凭证、独立审核人和真实研究规格需要项目负责人决定，列在验收文档末尾。
 
 ## 合成适配器验收
 
