@@ -1,0 +1,17 @@
+{
+  "family": "demo-t0-gap",
+  "max_trials": 3,
+  "source": "内置合成早盘偏离夹具，验证自动调度",
+  "hypothesis": "10:00 相对前收盘的偏离在尾盘前部分回归，按阈值做 T 在双倍成本下仍优于同一底仓不操作。",
+  "dataset": "synthetic-t0-sessions-v1",
+  "benchmark": "hold",
+  "task": "t0-rule-v1",
+  "min_periods": 40,
+  "min_t": 2.0,
+  "lags": 1,
+  "min_dsr": 0.95,
+  "variants": [
+    {"id": "demo-t0-gap-300", "threshold_bps": 300},
+    {"id": "demo-t0-gap-100", "threshold_bps": 100}
+  ]
+}
