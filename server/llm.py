@@ -6,6 +6,7 @@ from threading import Lock
 
 from quantlab import assistant as model_client
 from .engine import validate_strategy
+from .constraints import constrain, parameters
 from .routing import mentioned, route
 
 STRATEGY_HELP = (
@@ -20,6 +21,9 @@ STRATEGY_HELP = (
     "并按短/长均线比值排序取前 top_n。"
     "必需：type=\"trend_following\"、short_window（2 至 60）、long_window（3 至 120 且大于 short_window）、top_n；"
     "可选 rebalance_days、cost_bps、initial_cash。\n"
+    "4. factor_blend：2 至 4 个因子的等权排名组合，components 是包含 factor 和 direction 的对象数组，"
+    "每个指定因子一次，另需 top_n。反转值已取负，默认动量和反转 high，波动率 low。"
+    "合成底仓 T+0 由本地独立处理，示例「运行合成底仓 T+0，阈值 100 bp」。"
     "所有模板默认 rebalance_days=5、cost_bps=10、initial_cash=1000000；"
     "共同约束：rebalance_days 1 至 60，cost_bps 0 至 200，initial_cash 100000 至 1000000000；"
     "factor 必须是当前可用因子名。"
@@ -158,7 +162,7 @@ class LLMPlanner:
             "user_message": prompt,
             "history": history,
             "available_factors": factor_names,
-            "available_strategy_templates": ["factor_rank", "factor_threshold", "trend_following"],
+            "available_strategy_templates": ["factor_rank", "factor_threshold", "trend_following", "factor_blend"],
         }
 
         def validate(value: dict) -> dict:
@@ -206,12 +210,11 @@ class LLMPlanner:
         available = [item["name"] for item in factors]
         payload = {
             "user_prompt": prompt,
-            "history": history,
+            "prior_strategies": [turn["strategy"] for turn in history if turn.get("strategy")],
             "understanding": understanding,
             "factor_evaluations": [
                 {key: item.get(key) for key in
-                 ("name", "label", "category", "description", "horizon", "mean_ic", "icir",
-                  "positive_ratio", "days", "observations")}
+                 ("name", "label", "category", "description")}
                 for item in factors
             ],
             "symbol_count": symbol_count,
@@ -223,9 +226,10 @@ class LLMPlanner:
                 raise ValueError("rationale 必须是不超过 1000 字的非空字符串")
             candidate = {key: value[key] for key in
                          ("type", "factor", "direction", "top_n", "rebalance_days", "cost_bps",
-                          "initial_cash", "percentile", "short_window", "long_window")
+                          "initial_cash", "percentile", "short_window", "long_window", "components")
                          if key in value}
             normalized = validate_strategy(candidate, available, symbol_count)
+            normalized = validate_strategy(constrain(prompt, normalized, history), available, symbol_count)
             normalized["rationale"] = rationale.strip()
             return normalized
 
@@ -271,42 +275,27 @@ class HeuristicPlanner:
             raise ValueError("当前没有可用于回测的因子评估结果")
         by_name = {item["name"]: item for item in usable}
         requested = mentioned(text)
-        if requested and requested[0] not in by_name:
+        if any(name not in by_name for name in requested):
             raise ValueError("指定因子没有有效数据，未改用其他因子")
-        preferred = requested[0] if requested else next(iter(by_name))
-        picked = by_name[preferred]
-        direction = "high" if picked["mean_ic"] >= 0 else "low"
-        top_n = max(1, min(3, symbol_count))
+        # Fix directions independently of full-sample IC, including in offline mode.
+        parts = [dict(factor=name, direction="low" if name == "volatility_10" else "high")
+                 for name in requested]
+        plan = dict(top_n=min(3, symbol_count), rebalance_days=5, cost_bps=10.0,
+                    initial_cash=1_000_000.0)
         if any(word in text for word in ("双均线", "均线交叉", "trend_following")):
-            return {
-                "type": "trend_following", "short_window": 5, "long_window": 20,
-                "top_n": top_n, "rebalance_days": 5, "cost_bps": 10.0,
-                "initial_cash": 1_000_000.0,
-                "rationale": (
-                    "未配置模型，使用内置规则：选择 5/20 日双均线趋势模板，"
-                    "只持有短期均线高于长期均线的标的。趋势策略在震荡市可能反复止损。"
-                ),
-            }
-        if any(word in text for word in ("阈值", "分位")):
-            return {
-                "type": "factor_threshold", "factor": picked["name"], "direction": direction,
-                "percentile": 20, "rebalance_days": 5, "cost_bps": 10.0,
-                "initial_cash": 1_000_000.0,
-                "rationale": (
-                    f"未配置模型，使用内置规则：按「{picked['label']}」因子排序，"
-                    "等权持有排名前 20% 的标的。该结果来自开发期历史样本，存在过拟合风险。"
-                ),
-            }
-        return {
-            "type": "factor_rank",
-            "factor": picked["name"], "direction": direction, "top_n": top_n,
-            "rebalance_days": 5, "cost_bps": 10.0, "initial_cash": 1_000_000.0,
-            "rationale": (
-                f"未配置模型，使用内置规则：选择平均 IC 绝对值为 {abs(picked['mean_ic']):.4f} 的"
-                f"「{picked['label']}」，按因子值{'高' if direction == 'high' else '低'}者优先做多。"
-                f"该结果来自开发期历史样本，存在过拟合和单纯依赖历史排序的风险。"
-            ),
-        }
+            plan.update(type="trend_following", short_window=5, long_window=20)
+        elif len(parts) > 1:
+            plan.update(type="factor_blend", components=parts)
+        elif not parts:
+            plan = dict(next(turn["strategy"] for turn in reversed(history) if turn.get("strategy")))
+        elif "分位" in text or "阈值" in text or "percentile" in parameters(text):
+            plan.pop("top_n")
+            plan.update(type="factor_threshold", percentile=20, **parts[0])
+        else:
+            plan.update(type="factor_rank", **parts[0])
+        plan = constrain(prompt, plan, history)
+        plan["rationale"] = "采用内置模板和指定参数，方向不依据本期 IC 选择。"
+        return plan
 
     def report(self, prompt: str, understanding: dict, factors: list[dict], strategy: dict,
                metrics: dict) -> str:
@@ -322,6 +311,10 @@ class HeuristicPlanner:
             else:
                 rule = (f"按「{label}」因子（平均 IC {ic:.4f}）的{direction}排序，"
                         f"等权持有前 {strategy.get('percentile')}% 的标的，每 {strategy['rebalance_days']} 个交易日调仓")
+        elif kind == "factor_blend":
+            names = "、".join(c["factor"] for c in strategy["components"])
+            rule = (f"使用 {names} 等权排名，持有前 {strategy['top_n']} 只标的，"
+                    f"每 {strategy['rebalance_days']} 个交易日调仓")
         else:
             rule = (f"采用 {strategy.get('short_window')}/{strategy.get('long_window')} 日双均线趋势模板，"
                     f"仅持有短期均线高于长期均线的标的，按均线比值取前 {strategy.get('top_n')} 只，"

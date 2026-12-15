@@ -112,7 +112,7 @@ class Pipeline:
             begin("understand")
             names = self.data.factor_names()
             previous = any(turn.get("strategy") for turn in history)
-            understanding = route(prompt, names, followup=bool(config and previous))
+            understanding = route(prompt, names, followup=previous)
             # A model may decline execution, but may never escalate a question into a trade study.
             if understanding["intent"] == "t0":
                 try:
@@ -184,7 +184,11 @@ class Pipeline:
             rationale = str(chosen.pop("rationale", "")).strip()
             strategy = validate_strategy(chosen, self.data.factor_names(), self.data.symbol_count())
             kind = strategy["type"]
-            if kind == "trend_following":
+            if kind == "factor_blend":
+                labels = "、".join(c["factor"] for c in strategy["components"])
+                summary = (f"{labels} 等权排名，持有前 {strategy['top_n']} 只，"
+                           f"每 {strategy['rebalance_days']} 日调仓，成本 {strategy['cost_bps']:g} bp")
+            elif kind == "trend_following":
                 summary = (
                     f"双均线趋势 {strategy['short_window']}/{strategy['long_window']} 日，"
                     f"持有前 {strategy['top_n']} 只，每 {strategy['rebalance_days']} 个交易日调仓，"
@@ -217,7 +221,12 @@ class Pipeline:
             )
 
             begin("report")
-            answer = planner.report(prompt, understanding, factors, strategy, metrics)
+            try:
+                answer = planner.report(prompt, understanding, factors, strategy, metrics)
+            except ValueError:
+                # A report outage must not hide a completed backtest or require rerunning it.
+                answer = "模型报告暂不可用。以下为本地汇总。\n" + HeuristicPlanner().report(
+                    prompt, understanding, factors, strategy, metrics)
             finish("report", answer[:500], {"text": answer})
 
             active["key"] = None

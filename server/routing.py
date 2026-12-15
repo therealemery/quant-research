@@ -73,8 +73,10 @@ def route(prompt: str, names: list[str], *, followup=False) -> dict:
             r"调仓|持有|成本|窗口|前\d+只", text)
         if not (factors or re.search(r"双均线|均线交叉|trend_following", text) or adjustment):
             return dialogue("clarify", clarify)
-        if len(factors) > 1:
-            return dialogue("clarify", "单次回测只能使用一个因子。先回测哪一个？也可以只比较它们的 IC。")
+        if len(factors) > 1 and ("等权" not in text or re.search(r"加权|比较|对比|分别|分位|均线", text)):
+            return dialogue("clarify", "可用等权排名组合回测多个因子，或单独比较 IC。请明确选择一种。")
+        if factors and re.search(r"双均线|均线交叉", text):
+            return dialogue("clarify", "暂不支持均线与因子联合筛选，请选择一种模板。")
         return dict(intent="research", reply="", objective=prompt[:500], horizon=5,
                     rationale="按明确的研究指令执行，默认预测期为 5 个交易日。")
     if re.search(r"策略|因子|帮我测|换一个", text):
