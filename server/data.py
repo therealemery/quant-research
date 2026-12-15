@@ -46,9 +46,13 @@ def _parquet_literal(path: Path) -> str:
 
 
 def _derived_factor_sql(daily_literal: str) -> str:
+    return factor_sql(f"SELECT code, day, close FROM read_parquet({daily_literal})")
+
+
+def factor_sql(daily_query: str) -> str:
     return f"""
         WITH daily AS (
-            SELECT code, day, close FROM read_parquet({daily_literal})
+            {daily_query}
         ),
         calc AS (
             SELECT code, day, close,
@@ -307,13 +311,15 @@ class DataStore:
     def symbol_count(self) -> int:
         return int(self._query("SELECT count(DISTINCT code) AS n FROM daily_bars")[0]["n"])
 
+    factor_prices = "daily_bars"
+
     def evaluate_factors(self, horizon: int = 5) -> list[dict]:
         if type(horizon) is not int or not 1 <= horizon <= 20:
             raise ValueError("预测期需为 1 至 20 个交易日")
         results = []
         for name in self.factor_names():
             rows = self._query(
-                """
+                f"""
                 WITH f AS (
                     SELECT code, day, value FROM factors
                     WHERE factor_name = ? AND value IS NOT NULL
@@ -321,7 +327,7 @@ class DataStore:
                 b AS (
                     SELECT code, day, close,
                            LEAD(close, ?) OVER (PARTITION BY code ORDER BY day) AS future_close
-                    FROM daily_bars
+                    FROM {self.factor_prices}
                 ),
                 joined AS (
                     SELECT f.day, f.value, b.future_close / b.close - 1 AS forward_return
@@ -333,7 +339,7 @@ class DataStore:
                     FROM joined GROUP BY day
                 )
                 SELECT strftime(day, '%Y-%m-%d') AS day, ic, n
-                FROM daily_ic WHERE ic IS NOT NULL ORDER BY day
+                FROM daily_ic WHERE isfinite(ic) ORDER BY day
                 """,
                 [name, horizon],
             )
