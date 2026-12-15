@@ -15,7 +15,7 @@ const items = [
   { to: '/', label: '研究对话', icon: 'i-lucide-message-square-text', match: (path: string) => path === '/' },
   { to: '/backtests', label: '回测记录', icon: 'i-lucide-chart-column', match: (path: string) => path.startsWith('/backtests') },
   { to: '/factors', label: '因子库', icon: 'i-lucide-flask-conical', match: (path: string) => path.startsWith('/factors') },
-  { to: '/settings', label: '模型设置', icon: 'i-lucide-settings-2', match: (path: string) => path.startsWith('/settings') },
+  { to: '/settings', label: '模型与数据', icon: 'i-lucide-settings-2', match: (path: string) => path.startsWith('/settings') },
 ]
 </script>
 
@@ -62,7 +62,7 @@ const items = [
       </div>
       <p v-if="model?.configured" class="truncate">当前模型：{{ model.model }}</p>
       <p v-else class="leading-5">
-        在“模型设置”中配置兼容接口，启用模型问答。
+        在“模型与数据”中配置兼容接口，启用模型问答。
       </p>
     </div>
   </div>

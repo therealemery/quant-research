@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useBacktestsQuery } from '@/api/queries'
-import { percent, ratio, shortTime, strategyDetail, strategyTypeLabel } from '@/format'
+import { dataSource, percent, ratio, shortTime, strategyDetail, strategyTypeLabel } from '@/format'
 
 const query = useBacktestsQuery()
 const backtests = computed(() => query.data.value ?? [])
@@ -65,6 +65,7 @@ const errorMessage = computed(() => {
             <tr v-for="item in backtests" :key="item.id" class="transition hover:bg-slate-50/70">
               <td class="px-5 py-3.5">
                 <p>{{ shortTime(item.created_at) }}</p>
+                <p class="mt-1 text-xs text-slate-500">{{ dataSource(item.metrics) }} · {{ item.metrics.start }} 至 {{ item.metrics.end }}</p>
                 <p class="mt-0.5 font-mono text-[11px] text-slate-400">{{ item.id }}</p>
               </td>
               <td class="px-5 py-3.5">

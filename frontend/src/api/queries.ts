@@ -2,7 +2,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from './client'
 import type {
-  Backtest, BacktestSummary, FactorEvaluation, ModelView, Overview, Review, Run,
+  Backtest, BacktestSummary, DataOverview, FactorEvaluation, ModelView, Overview, ResearchScope, Review, Run,
 } from './types'
 
 export function useOverviewQuery() {
@@ -10,6 +10,20 @@ export function useOverviewQuery() {
     queryKey: ['overview'],
     queryFn: async (): Promise<Overview> => api.get<Overview>('/api/overview'),
     refetchInterval: 15_000,
+  })
+}
+
+export function useUpdateScope() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (scope: ResearchScope) =>
+      (await api.post<{ data: DataOverview }>('/api/scope', scope)).data,
+    onSuccess: async (data) => {
+      await client.cancelQueries({ queryKey: ['overview'] })
+      client.setQueryData<Overview>(['overview'], (old) => old && { ...old, data })
+      client.removeQueries({ queryKey: ['factors'], type: 'inactive' })
+      await client.invalidateQueries({ queryKey: ['factors'] })
+    },
   })
 }
 

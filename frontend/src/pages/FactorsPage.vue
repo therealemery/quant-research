@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useFactorsQuery } from '@/api/queries'
+import ScopeSummary from '@/components/ScopeSummary.vue'
+import { useFactorsQuery, useOverviewQuery } from '@/api/queries'
 import { number, percent, ratio } from '@/format'
 import FactorBarChart from '@/components/FactorBarChart.vue'
 
+const overview = useOverviewQuery()
+const data = computed(() => overview.data.value?.data)
 const horizon = ref(5)
 const options = [1, 5, 10, 20]
 const query = useFactorsQuery(horizon)
@@ -22,7 +25,7 @@ const errorMessage = computed(() => {
         <p class="text-sm font-medium text-emerald-700">Factor Lab</p>
         <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">因子库</h2>
         <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          因子值保存在 Parquet，经 DuckDB 计算横截面 IC。选择预测期后查看每个因子的平均 IC、ICIR 与覆盖率。
+          按当前研究范围计算横截面 IC。选择预测期后查看每个因子的平均 IC、ICIR 与覆盖率。
         </p>
       </div>
       <div class="flex items-center gap-2">
@@ -39,6 +42,13 @@ const errorMessage = computed(() => {
           />
         </div>
       </div>
+    </div>
+
+    <div v-if="data" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+      <ScopeSummary :data="data" />
+      <p v-if="data.source === 'quant-data' && !data.factor_names.includes('smart_money_q')" class="text-xs text-slate-500">
+        查看聪明钱 Q 需指定 2 至 20 只有分钟行情的股票。
+      </p>
     </div>
 
     <UAlert v-if="errorMessage" color="error" variant="subtle" title="无法加载因子评估" :description="errorMessage">

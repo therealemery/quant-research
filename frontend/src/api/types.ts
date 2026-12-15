@@ -27,6 +27,9 @@ export interface Strategy {
 }
 
 export interface Metrics {
+  source?: string
+  source_label?: string
+  scope?: ResearchScope
   total_return: number
   annualized_return: number | null
   volatility: number
@@ -131,7 +134,28 @@ export interface Review {
   end: string
 }
 
+export interface ResearchScope {
+  start: string
+  end: string
+  codes: string[]
+}
+
+export interface DataCatalog {
+  symbols: number
+  days: number
+  daily_bars: number
+  first_day: string
+  last_day: string
+  minute_bars: number
+  minute_first_day: string
+  minute_last_day: string
+  partitions: number
+  files?: { name: string; files: number; bytes: number }[]
+}
+
 export interface DataOverview {
+  catalog?: DataCatalog
+  scope?: ResearchScope
   source: string
   source_label: string
   seeded_at: string

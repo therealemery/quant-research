@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useBacktestQuery, useOverviewQuery, useReviewQuery, useRunQuery } from '@/api/queries'
-import { directionLabel, money, percent, ratio, shortTime, strategyDetail, strategyTypeLabel } from '@/format'
+import { dataSource, directionLabel, money, percent, ratio, shortTime, strategyDetail, strategyTypeLabel } from '@/format'
 import EquityChart from '@/components/EquityChart.vue'
 import KlineReview from '@/components/KlineReview.vue'
 
@@ -19,22 +19,29 @@ const runId = computed(() => backtest.value?.run_id ?? null)
 const runQuery = useRunQuery(runId)
 const rationale = computed(() => runQuery.data.value?.result?.rationale ?? '')
 
-const availableCodes = computed(() => overview.data.value?.data.codes ?? [])
+const initialCodes = computed(() => overview.data.value?.data.codes ?? [])
 const selectedCode = ref('')
 let codeInitialized = false
 watch(() => props.id, () => {
   codeInitialized = false
   selectedCode.value = ''
 })
-watch([backtest, availableCodes], ([value, codes]) => {
-  if (codeInitialized || !value || !codes.length) return
+watch([backtest, initialCodes], ([value, codes]) => {
+  if (codeInitialized || !value) return
+  const code = value.trades[0]?.code ?? value.metrics.scope?.codes[0] ?? codes[0]
+  if (!code) return
   codeInitialized = true
-  const traded = value.trades[0]?.code
-  selectedCode.value = traded && codes.includes(traded) ? traded : codes[0]!
+  selectedCode.value = code
 }, { immediate: true })
 
 const review = useReviewQuery(() => props.id, selectedCode)
 const reviewData = computed(() => review.data.value)
+const search = ref('')
+const availableCodes = computed(() => {
+  const symbols = reviewData.value?.codes ?? initialCodes.value
+  const filter = search.value.trim().toUpperCase()
+  return Array.from(new Set([selectedCode.value, ...symbols.filter(code => code.includes(filter)).slice(0, 80)])).filter(Boolean)
+})
 const reviewPending = computed(() => review.isPending.value)
 const reviewError = computed(() => {
   const error = review.error.value
@@ -51,6 +58,7 @@ const reviewError = computed(() => {
         <p class="mt-1 font-mono text-xs text-slate-400">{{ id }}</p>
       </div>
       <div v-if="backtest" class="flex flex-wrap items-center gap-2">
+        <UBadge color="neutral" variant="subtle" :label="dataSource(backtest.metrics)" />
         <UBadge color="primary" variant="subtle" :label="strategyTypeLabel(backtest.strategy.type)" />
         <UBadge color="neutral" variant="subtle" :label="strategyDetail(backtest.strategy)" />
         <UBadge color="neutral" variant="subtle" :label="`创建于 ${shortTime(backtest.created_at)}`" />
@@ -183,15 +191,23 @@ const reviewError = computed(() => {
               <h3 class="text-sm font-semibold">K 线复盘</h3>
               <p class="mt-0.5 text-xs text-slate-400">KLineChart · 日线与回测买卖点（买 / 卖标注）</p>
             </div>
-            <label class="flex items-center gap-2 text-xs text-slate-500">
-              标的
+            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <UInput
+                v-if="(reviewData?.codes ?? initialCodes).length > 80"
+                v-model="search"
+                aria-label="查找股票代码"
+                placeholder="搜索代码，显示前 80 只"
+                size="sm"
+              />
+              <label for="review-code">标的</label>
               <select
+                id="review-code"
                 v-model="selectedCode"
                 class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 outline-none focus:border-emerald-400"
               >
                 <option v-for="code in availableCodes" :key="code" :value="code">{{ code }}</option>
               </select>
-            </label>
+            </div>
           </div>
         </template>
         <div v-if="reviewPending" class="space-y-3">

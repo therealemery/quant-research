@@ -12,7 +12,7 @@ const titles: Record<string, string> = {
   backtests: '回测记录',
   backtest: '回测详情',
   factors: '因子库',
-  settings: '模型设置',
+  settings: '模型与数据',
 }
 const title = computed(() => titles[String(route.name ?? 'chat')] ?? '研究工作台')
 </script>

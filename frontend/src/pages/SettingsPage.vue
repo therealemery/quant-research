@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { useOverviewQuery, useClearModelMutation, verifyModel } from '@/api/queries'
 import { integer, shortTime } from '@/format'
+import ResearchScopeCard from '@/components/ResearchScopeCard.vue'
 
 const DEFAULT_BASE = 'https://api.openai.com/v1'
 const toast = useToast()
@@ -73,9 +74,16 @@ async function forget() {
       <p class="text-sm font-medium text-emerald-700">Settings</p>
       <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">模型与数据</h2>
       <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-        填写兼容 Chat Completions 的接口，验证通过后即可提问或发起研究。
+        选择研究使用的行情范围。配置兼容 Chat Completions 的模型后，可用自然语言提问和讨论策略。
       </p>
     </div>
+
+    <ResearchScopeCard
+      v-if="data?.source === 'quant-data' && data.catalog && data.scope"
+      :data="data"
+      :catalog="data.catalog"
+      :scope="data.scope"
+    />
 
     <div class="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <UCard>
@@ -181,7 +189,7 @@ async function forget() {
           </ol>
         </UCard>
 
-        <UCard>
+        <UCard v-if="data?.source !== 'quant-data'">
           <template #header>
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-semibold">本地数据</h3>
