@@ -44,7 +44,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", help="自动打开默认浏览器")
     parser.add_argument("--data-root", type=Path, help="数据目录（默认 .local/workbench）")
-    parser.add_argument("--source", choices=("auto", "snapshot", "synthetic"), default="auto",
+    parser.add_argument("--source", choices=("auto", "quant-data", "snapshot", "synthetic"), default="auto",
                         help="首次建库使用的数据来源")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:

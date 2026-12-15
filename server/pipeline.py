@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from threading import Thread
 
 from .engine import run_backtest, validate_strategy
@@ -110,6 +111,23 @@ class Pipeline:
 
         try:
             begin("understand")
+            source = self.data.overview()
+            if ("catalog" in source and re.search(
+                    r"数据源|行情覆盖|数据覆盖|研究范围|数据范围|数据截止|有哪些数据|多少(?:只股票|个标的|条日线|条分钟线)"
+                    r"|(?:数据|日线|分钟线).{0,8}(?:哪天|哪里|时间范围|起止日期|到哪|多少条)", prompt)
+                    and not re.search(r"回测|评估|运行|计算", prompt)):
+                catalog = source["catalog"]
+                answer = (
+                    f"数据来自 quant-data/clean。股票日线覆盖 {catalog['symbols']:,} 只，"
+                    f"{catalog['first_day']} 至 {catalog['last_day']}，共 {catalog['daily_bars']:,} 条。\n"
+                    f"一分钟线 {catalog['minute_bars']:,} 条，{catalog['minute_first_day']} 至 "
+                    f"{catalog['minute_last_day']}。\n当前研究范围为 {source['first_day']} 至 "
+                    f"{source['last_day']}，{source['symbols']:,} 只、{source['days']} 个交易日。"
+                    "可在设置中调整区间和股票池。"
+                )
+                finish("understand", "查询本地行情覆盖", {"source": source["source"]})
+                finish_dialogue("answer", answer, "chat")
+                return
             names = self.data.factor_names()
             previous = any(turn.get("strategy") for turn in history)
             understanding = route(prompt, names, followup=previous)
@@ -158,6 +176,8 @@ class Pipeline:
                 requested = understanding["requested"]
                 rows = [item for item in factors if not requested or item["name"] in requested]
                 lines = [f"预测期 {understanding['horizon']} 个交易日，仅评估因子，未启动回测。"]
+                if "catalog" in source:
+                    lines.append(f"quant-data · {source['first_day']} 至 {source['last_day']} · {source['symbols']} 只")
                 for row in rows:
                     ic = row.get("mean_ic")
                     value = "暂无有效数据" if ic is None else f"{ic:.4f}"
@@ -169,7 +189,7 @@ class Pipeline:
                 return
             usable = [item for item in factors if item.get("mean_ic") is not None]
             if not usable:
-                raise ValueError("当前数据没有可用于评估的因子")
+                raise ValueError("当前没有有效横截面 IC。请至少选择两只股票，并延长研究区间。")
             strongest = max(usable, key=lambda item: abs(item["mean_ic"]))
             finish(
                 "factor",
@@ -211,6 +231,9 @@ class Pipeline:
             begin("backtest")
             result = run_backtest(self.data, strategy)
             metrics = result["metrics"]
+            metrics.update(source=source["source"], source_label=source["source_label"])
+            if "scope" in source:
+                metrics["scope"] = source["scope"]
             backtest_id = self.store.save_backtest(run_id, strategy, result)
             finish(
                 "backtest",
@@ -222,7 +245,8 @@ class Pipeline:
 
             begin("report")
             try:
-                answer = planner.report(prompt, understanding, factors, strategy, metrics)
+                answer = planner.report(prompt, understanding, factors, strategy,
+                                        {k: v for k, v in metrics.items() if k != "scope"})
             except ValueError:
                 # A report outage must not hide a completed backtest or require rerunning it.
                 answer = "模型报告暂不可用。以下为本地汇总。\n" + HeuristicPlanner().report(
