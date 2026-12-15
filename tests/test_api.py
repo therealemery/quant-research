@@ -270,6 +270,33 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(chat.call_count, 3)
         self.assertNotIn("private", json.dumps(run, ensure_ascii=False))
 
+    def test_blend_follows_prompt_across_turns(self):
+        run = self.wait_run(self.start_prompt("回测 10 日动量和 5 日反转等权组合，持有前 2 只")["id"])
+        self.assertEqual(run["status"], "succeeded", run["error"])
+        strategy = run["result"]["strategy"]
+        self.assertEqual(strategy["type"], "factor_blend")
+        self.assertEqual(strategy["top_n"], 2)
+        self.assertEqual({c["direction"] for c in strategy["components"]}, {"high"})
+        again = self.wait_run(self.start_prompt("改成 10 日调仓")["id"])
+        self.assertEqual(again["result"]["strategy"], dict(strategy, rebalance_days=10))
+
+    def test_llm_retries_wrong_factor_and_survives_report_outage(self):
+        self.client.post("/api/model", json=dict(base="http://127.0.0.1:9/v1", model="fake"))
+        intent = json.dumps(dict(intent="research", objective="组合研究", horizon=5, rationale="test"))
+        wrong = json.dumps(dict(type="factor_rank", factor="momentum_10", direction="high", rationale="x"))
+        correct = json.dumps(dict(type="factor_blend", components=[
+            dict(factor=name, direction="high") for name in ("momentum_10", "reversal_5")],
+            top_n=3, rationale="用户指定"))
+        with patch("server.llm.model_client.chat",
+                   side_effect=[intent, wrong, correct, ValueError("unavailable")]) as model:
+            run = self.wait_run(self.start_prompt("回测动量和反转等权组合，持有前 2 只，每 7 日调仓")["id"])
+        self.assertEqual(run["status"], "succeeded", run["error"])
+        self.assertNotIn("mean_ic", model.call_args_list[1].args[1][1]["content"])
+        self.assertEqual(run["result"]["strategy"]["top_n"], 2)
+        self.assertEqual(run["result"]["strategy"]["rebalance_days"], 7)
+        self.assertIn("本地汇总", run["result"]["answer"])
+        self.assertEqual(self.client.get("/api/overview").json()["backtests"], 1)
+
     def test_llm_can_answer_questions_without_running_a_backtest(self):
         self.client.post("/api/model", json={
             "base": "http://127.0.0.1:9/v1", "model": "fake-model", "key": "",

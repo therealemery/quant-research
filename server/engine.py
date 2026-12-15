@@ -3,9 +3,20 @@ from __future__ import annotations
 
 import math
 import statistics
+from bisect import bisect_left, bisect_right
 
 
-STRATEGY_TYPES = ("factor_rank", "factor_threshold", "trend_following")
+STRATEGY_TYPES = ("factor_rank", "factor_threshold", "trend_following", "factor_blend")
+
+
+def _component(item: dict, available: list[str]) -> dict:
+    factor = item.get("factor")
+    if not isinstance(factor, str) or factor not in available:
+        raise ValueError("策略选择的因子不在当前可用因子中")
+    direction = item.get("direction")
+    if direction not in ("high", "low"):
+        raise ValueError("策略方向必须为 high 或 low")
+    return {"factor": factor, "direction": direction}
 
 
 def validate_strategy(config: dict, available_factors: list[str], symbol_count: int) -> dict:
@@ -31,32 +42,51 @@ def validate_strategy(config: dict, available_factors: list[str], symbol_count: 
         "cost_bps": float(cost),
         "initial_cash": float(initial_cash),
     }
-    if kind in {"factor_rank", "factor_threshold"}:
-        factor = config.get("factor")
-        if not isinstance(factor, str) or factor not in available_factors:
-            raise ValueError("策略选择的因子不在当前可用因子中")
-        direction = config.get("direction")
-        if direction not in {"high", "low"}:
-            raise ValueError("策略方向必须为 high 或 low")
-        if kind == "factor_rank":
-            top_n = config.get("top_n", 3)
-            if type(top_n) is not int or not 1 <= top_n <= max(1, symbol_count):
-                raise ValueError(f"持仓数量 top_n 需为 1 至 {max(1, symbol_count)} 的整数")
-            return {**common, "factor": factor, "direction": direction, "top_n": top_n}
+    if kind == "factor_threshold":
         percentile = config.get("percentile", 20)
         if type(percentile) is not int or not 1 <= percentile <= 100:
             raise ValueError("因子分位数阈值 percentile 需为 1 至 100 的整数")
-        return {**common, "factor": factor, "direction": direction, "percentile": percentile}
+        return {**common, **_component(config, available_factors), "percentile": percentile}
+    top_n = config.get("top_n", 3)
+    if type(top_n) is not int or not 1 <= top_n <= max(1, symbol_count):
+        raise ValueError(f"持仓数量 top_n 需为 1 至 {max(1, symbol_count)} 的整数")
+    common["top_n"] = top_n
+    if kind == "factor_rank":
+        return {**common, **_component(config, available_factors)}
+    if kind == "factor_blend":
+        components = config.get("components")
+        if not isinstance(components, list) or not 2 <= len(components) <= 4:
+            raise ValueError("多因子等权组合需要 2 至 4 个因子")
+        if any(not isinstance(c, dict) or set(c) != {"factor", "direction"} for c in components):
+            raise ValueError("每个等权组合成分只能指定 factor 和 direction")
+        normalized = [_component(c, available_factors) for c in components]
+        if len({c["factor"] for c in normalized}) != len(normalized):
+            raise ValueError("多因子组合不能重复使用同一个因子")
+        return {**common, "components": normalized}
     short_window = config.get("short_window", 5)
     long_window = config.get("long_window", 20)
     if type(short_window) is not int or not 2 <= short_window <= 60:
         raise ValueError("短期均线窗口 short_window 需为 2 至 60 的整数")
     if type(long_window) is not int or not 3 <= long_window <= 120 or long_window <= short_window:
         raise ValueError("长期均线窗口 long_window 需为 3 至 120 且大于 short_window")
-    top_n = config.get("top_n", 3)
-    if type(top_n) is not int or not 1 <= top_n <= max(1, symbol_count):
-        raise ValueError(f"持仓数量 top_n 需为 1 至 {max(1, symbol_count)} 的整数")
-    return {**common, "short_window": short_window, "long_window": long_window, "top_n": top_n}
+    return {**common, "short_window": short_window, "long_window": long_window}
+
+
+def _blend_scores(day, codes, sources) -> list[tuple[float, str]]:
+    """Mean percentile on the common signal-day universe. Ties receive midranks."""
+    scores = {code: 0 for code in codes
+              if all((v := values.get((day, code))) is not None and math.isfinite(v)
+                     for values, _ in sources)}
+    if not scores:
+        return []
+    for values, sign in sources:
+        column = {code: sign * values[day, code] for code in scores}
+        ordered = sorted(column.values())
+        for code, value in column.items():
+            # Twice the one-based midrank, so ties survive summation exactly.
+            scores[code] += bisect_left(ordered, value) + bisect_right(ordered, value) + 1
+    scale = 2 * len(scores) * len(sources)
+    return [(score / scale, code) for code, score in scores.items()]
 
 
 def _round(value, digits: int = 6):
@@ -69,6 +99,9 @@ def run_backtest(data, strategy: dict) -> dict:
     config = validate_strategy(strategy, available, data.symbol_count())
     strategy_type = config["type"]
     factor = data.factor_values(config["factor"]) if strategy_type in {"factor_rank", "factor_threshold"} else {}
+    sources = [(data.factor_values(c["factor"]), 1 if c["direction"] == "high" else -1)
+               for c in config.get("components", [])]
+    blend_has_signal = False
     rows = data.daily_rows()
     if not rows:
         raise ValueError("当前没有可用日线数据")
@@ -105,7 +138,14 @@ def run_backtest(data, strategy: dict) -> dict:
             signal_day = dates[index - 1]
             open_prices: dict[str, float] = {}
             candidates: list[tuple[float, str]] = []
-            if strategy_type == "trend_following":
+            if strategy_type == "factor_blend":
+                # Fix the target at the signal close. Missing next opens cannot promote
+                # lower-ranked symbols. The execution loop skips unavailable targets.
+                candidates = _blend_scores(signal_day, (c for c in codes if (signal_day, c) in bars), sources)
+                blend_has_signal |= bool(candidates)
+                open_prices = {code: bars[day, code]["open"] for _, code in candidates
+                               if (day, code) in bars and bars[day, code]["open"] > 0}
+            elif strategy_type == "trend_following":
                 for code in codes:
                     bar = bars.get((day, code))
                     if not bar or bar["open"] <= 0:
@@ -129,7 +169,7 @@ def run_backtest(data, strategy: dict) -> dict:
                     open_prices[code] = bar["open"]
                     candidates.append((value, code))
             if candidates:
-                reverse = True if strategy_type == "trend_following" else config["direction"] == "high"
+                reverse = config.get("direction", "high") == "high"
                 candidates.sort(key=lambda item: (item[0], item[1]),
                                 reverse=reverse)
                 if strategy_type == "factor_threshold":
@@ -217,6 +257,8 @@ def run_backtest(data, strategy: dict) -> dict:
             if bar and bar["close"] > 0:
                 close_history[code].append(bar["close"])
 
+    if sources and not blend_has_signal:
+        raise ValueError("调仓信号日没有同时具备所有指定因子值的标的")
     values = [row["equity"] for row in equity]
     returns = [values[i] / values[i - 1] - 1 for i in range(1, len(values)) if values[i - 1] > 0]
     total_return = values[-1] / initial_cash - 1
