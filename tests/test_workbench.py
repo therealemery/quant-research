@@ -18,7 +18,7 @@ class WorkbenchTests(unittest.TestCase):
         self.db = root / "ledger.sqlite3"
         self.web = root / "web"
         self.web.mkdir()
-        for name in ("index.html", "app.js", "style.css"):
+        for name in ("index.html", "app.js", "chart.js", "style.css"):
             (self.web / name).write_text("fixture " + name, encoding="utf-8")
         self.desk = Mock()
         self.desk.state.return_value = {"state": "就绪"}
@@ -59,9 +59,9 @@ class WorkbenchTests(unittest.TestCase):
             self.assertFalse(post("factor")["available"])
         self.desk.action.assert_not_called()
 
-    def test_only_three_assets_and_state(self):
+    def test_only_four_assets_and_state(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
-        for path, kind in [("/", "text/html"), ("/style.css", "text/css"), ("/app.js", "javascript")]:
+        for path, kind in [("/", "text/html"), ("/style.css", "text/css"), ("/chart.js", "javascript"), ("/app.js", "javascript")]:
             status, content_type, text = self.request(path)
             self.assertEqual(status, 200)
             self.assertIn(kind, content_type)
@@ -72,6 +72,21 @@ class WorkbenchTests(unittest.TestCase):
         self.desk.state.assert_called_once_with(self.db)
         self.assertTrue(workbench.already_running(self.server.server_port, self.db))
         self.assertFalse(workbench.already_running(self.server.server_port, self.db.with_name("other")))
+
+    def test_shipped_web_assets_are_complete(self):
+        web = workbench.ROOT / "web"
+        for route, (name, _) in workbench.ASSETS.items():
+            with self.subTest(route=route):
+                path = web / name
+                self.assertTrue(path.is_file(), f"missing shipped asset: {name}")
+                self.assertGreater(path.stat().st_size, 0)
+        index = (web / "index.html").read_text(encoding="utf-8")
+        for asset in ("/chart.js", "/app.js", "/style.css"):
+            self.assertIn(asset, index)
+        self.assertNotIn("<script>", index)
+        script = (web / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("new Function", script)
+        self.assertNotIn("eval(", script)
 
     def test_static_allowlist_and_symlink_guard(self):
         self.db.write_text("DO NOT SERVE", encoding="utf-8")

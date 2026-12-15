@@ -18,6 +18,30 @@ python3.11 -m venv --without-pip .venv
 
 演示在临时目录完成预注册、研究、独立终审模拟及日结重放。输出中的 PASS 只表示合成用例通过。真实交易接口不在本版本范围内。可选的 Qlib 和 RD-Agent 集成需要[独立环境](integrations/env/README.md)，系统级隔离验收需要 macOS。
 
+## 本地研究工作台（V1.1）
+
+```sh
+.venv/bin/python workbench.py --open
+```
+
+也可以双击 `启动工作台.command`。工作台只监听 `127.0.0.1:8765`，账本默认在 `.local/workbench/ledger.sqlite3`，首次启动会写入内置合成样例。使用 `--demo-root 临时目录` 可以在独立账本中试用，`--port` 可更换端口。
+
+- 总览：账本概况、研究族额度、日结证据曲线和临时账本的合成演练。
+- 研究计划：新建研究并登记阈值与统计门槛，运行下一轮；中断的试验需确认工作进程退出后填写原因恢复。
+- 全部试验：按账本顺序列出所有试验，详情包含逐笔成交、日结曲线、证据摘要；通过开发期判定的候选可在详情中冻结。
+- 因子快照：按已登记指纹读取本机 `.local/snapshots/dev/` 中的开发分区，缺失值保持缺失。
+- 模型助手：可选配置兼容非流式 Chat Completions 的接口，只在点击测试或生成草案时调用模型。密钥只保存在当前进程内存中，不写账本；模型输出只作为草案，不会自动登记或执行代码。
+
+前端源码在 `frontend/`，使用 Vue 3 + Vite，源码改动后执行以下命令重新生成 `web/` 中的静态产物（构建需 Node.js 22.12+）；只使用工作台不需要安装 Node.js。
+
+```sh
+cd frontend
+npm install
+npm run build
+```
+
+工作台的边界与验证方式见[研究说明](docs/workbench.md)。
+
 ## 项目文档
 
 [架构与职责](docs/architecture.md) · [开发规范](docs/development.md) · [阶段验收与进度](docs/acceptance.md)
