@@ -1,12 +1,16 @@
 # Quant Research
 
-A 股研究平台的第一个可运行原型。当前只验证实验登记、执行和追踪，演示数据为两笔手工构造的正反 T。没有接入行情、模型、券商或留出集。
+A 股研究平台。默认演示只使用内置合成数据，不读取真实行情或留出集。
 
 ## 项目文档
 
 [架构与职责](docs/architecture.md) · [开发规范](docs/development.md) · [阶段验收与进度](docs/acceptance.md)
 
-## 运行 V0.1
+## 合成适配器验收
+
+`.venv/bin/python research.py adapters` 一次输出[底仓做 T](docs/t0.md)、[短线篮子](docs/basket.md)和[仓位风控](docs/risk.md)的逐日结果。输入固定，命令不写实验账本。
+
+## 实验账本
 
 需要 Python 3.11 标准库。首次使用可执行 `python3.11 -m venv --without-pip .venv`。在仓库根目录运行：
 

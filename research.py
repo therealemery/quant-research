@@ -1,4 +1,4 @@
-"""Local research ledger. The only executable dataset is a built-in smoke test."""
+"""Local research ledger. Only built-in synthetic fixtures are enabled."""
 import argparse
 import hashlib
 import json
@@ -184,11 +184,17 @@ def main():
     commands.add_parser("register").add_argument("spec", type=Path)
     commands.add_parser("run").add_argument("id")
     commands.add_parser("history")
+    commands.add_parser("adapters", help="Replay fixed synthetic adapter fixtures")
     commands.add_parser("summary").add_argument("family")
     stop = commands.add_parser("interrupt")
     stop.add_argument("trial", type=int)
     stop.add_argument("--reason", required=True)
     args = parser.parse_args()
+    if args.command == "adapters":
+        from quantlab import basket, risk, t0
+        print(json.dumps({"synthetic": True, "t0": t0.demo(), "basket": basket.demo(),
+                          "risk": risk.demo()}, allow_nan=False, sort_keys=True))
+        return
     db = connect(args.db)
     try:
         if args.command == "register":
