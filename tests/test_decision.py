@@ -49,3 +49,22 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(result["statistics"]["n"], rows)
         self.assertTrue(result["audit"]["causal"])
         self.assertIn(result["decision"], ("CANDIDATE", "DEMOTE", "REJECT"))
+
+    def test_trial_count_deflates_the_evidence(self):
+        # Sharpe .5 over 20 periods: t = 2.24 passes alone, but not as the best of 20 hypotheses.
+        net = [0.03, -0.01] * 10
+        opts = dict(stressed_returns=[r - 0.001 for r in net], min_periods=20, lags=0, min_dsr=0.95)
+        alone = self.check(net, hypotheses=1, **opts)
+        self.assertEqual((alone["decision"], alone["reasons"]), ("CANDIDATE", []))
+        self.assertAlmostEqual(alone["statistics"]["dsr"], 0.9853, places=3)
+        crowded = self.check(net, hypotheses=20, **opts)
+        self.assertEqual((crowded["decision"], crowded["reasons"]), ("DEMOTE", ["deflated_sharpe_low"]))
+        self.assertGreaterEqual(crowded["statistics"]["t_stat"], 2.0)
+        self.assertLess(crowded["statistics"]["dsr"], 0.95)
+        self.assertEqual(crowded["criteria"], {"min_periods": 20, "min_t": 2.0, "lags": 0,
+                                               "hypotheses": 20, "min_dsr": 0.95})
+        self.assertEqual(self.check([0.01] * 4, min_dsr=0.95)["reasons"], ["weak_evidence", "deflated_sharpe_low"])
+        for bad in (dict(min_dsr=0), dict(min_dsr=1), dict(min_dsr=True), dict(min_dsr=float("nan")),
+                    dict(hypotheses=0), dict(hypotheses=2.0)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.check(**bad)

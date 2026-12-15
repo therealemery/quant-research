@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from math import isfinite
 from statistics import mean
 
-from .validation import _numbers, audit_causality, expanding_splits, newey_west
+from .validation import _numbers, audit_causality, deflated_sharpe, expanding_splits, newey_west
 
 
 def evaluate(
@@ -14,6 +14,8 @@ def evaluate(
     min_periods: int,
     min_t: float,
     lags: int,
+    hypotheses: int = 1,
+    min_dsr: float | None = None,
 ) -> dict:
     """Evaluate aligned per-period excess returns from development validation windows."""
     if type(causal) is not bool:
@@ -24,6 +26,10 @@ def evaluate(
         raise ValueError("Expected 0 <= lags < min_periods")
     if type(min_t) not in (int, float) or not isfinite(min_t) or min_t <= 0:
         raise ValueError("Expected a finite, positive t threshold")
+    if type(hypotheses) is not int or hypotheses < 1:
+        raise ValueError("Expected a positive count of independent hypotheses")
+    if min_dsr is not None and (type(min_dsr) is not float or not 0 < min_dsr < 1):
+        raise ValueError("Expected a deflated Sharpe threshold inside (0, 1)")
     net, stressed = _numbers(net_returns), _numbers(stressed_returns)
     if not net or len(net) != len(stressed):
         raise ValueError("Expected matching nonempty net and stress series")
@@ -34,6 +40,9 @@ def evaluate(
         # Never shorten a frozen bandwidth to fit an incomplete experiment.
         stats = dict(n=len(net), lags=lags, mean=mean(net), standard_error=None, t_stat=None)
     stats["stress_mean"] = mean(stressed)
+    # Retries of one spec are not new hypotheses. Count distinct frozen variants only.
+    deflated = deflated_sharpe(net, hypotheses=hypotheses) if len(net) >= 2 else {}
+    stats |= {k: deflated.get(k) for k in ("sharpe", "expected_max_sharpe", "dsr")}
 
     reject, demote = [], []
     if not causal:
@@ -46,12 +55,15 @@ def evaluate(
         demote.append("insufficient_periods")
     if stats["t_stat"] is None or stats["t_stat"] < min_t:
         demote.append("weak_evidence")
+    if min_dsr is not None and (stats["dsr"] is None or stats["dsr"] < min_dsr):
+        demote.append("deflated_sharpe_low")
     return {
         "schema": "development-decision-v1",
         "decision": "REJECT" if reject else "DEMOTE" if demote else "CANDIDATE",
         "reasons": reject + demote,
         "causal": causal,
-        "criteria": {"min_periods": min_periods, "min_t": min_t, "lags": lags},
+        "criteria": {"min_periods": min_periods, "min_t": min_t, "lags": lags,
+                     "hypotheses": hypotheses, "min_dsr": min_dsr},
         "statistics": stats,
     }
 
