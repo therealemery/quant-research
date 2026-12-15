@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Run } from '@/api/types'
-import { percent, ratio, runStatusColor, runStatusLabel, shortTime } from '@/format'
+import { dataSource, percent, ratio, runStatusColor, runStatusLabel, shortTime } from '@/format'
 
 defineProps<{ run: Run }>()
 defineEmits<{ select: [id: string] }>()
@@ -62,6 +62,7 @@ function chipClass(status: string): string {
           </details>
           <template v-else-if="run.result.metrics && run.result.backtest_id">
             <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+              <span>{{ dataSource(run.result.metrics) }} · {{ run.result.metrics.start }} 至 {{ run.result.metrics.end }}</span>
               <span class="font-medium text-slate-900">{{ percent(run.result.metrics.total_return) }}</span>
               <span>回撤 {{ percent(run.result.metrics.max_drawdown) }}</span>
               <span>夏普 {{ ratio(run.result.metrics.sharpe) }}</span>

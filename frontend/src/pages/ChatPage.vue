@@ -6,6 +6,7 @@ import { useOverviewQuery, useRunQuery, useRunsQuery, useStartRunMutation } from
 import { useWorkspaceStore } from '@/stores/workspace'
 import RunMessage from '@/components/RunMessage.vue'
 import RunInspector from '@/components/RunInspector.vue'
+import ScopeSummary from '@/components/ScopeSummary.vue'
 
 const workspace = useWorkspaceStore()
 const toast = useToast()
@@ -106,14 +107,7 @@ function onFinished() {
           可以直接提问、单独评估因子，或指定策略进行回测。底仓 T+0 使用独立合成样本。
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <UBadge
-          v-if="overviewData"
-          color="neutral"
-          variant="subtle"
-          :label="`${overviewData.data.source_label || overviewData.data.source} · ${overviewData.data.symbols} 标的 · ${overviewData.data.days} 交易日`"
-        />
-      </div>
+      <ScopeSummary v-if="overviewData" :data="overviewData.data" />
     </div>
 
     <UAlert

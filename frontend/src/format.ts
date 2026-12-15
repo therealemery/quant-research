@@ -1,4 +1,4 @@
-import type { Strategy } from '@/api/types'
+import type { Metrics, Strategy } from '@/api/types'
 
 export type UiColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
 
@@ -95,4 +95,8 @@ export function strategyDetail(strategy: Strategy): string {
   const direction = strategy.direction ? ` · ${directionLabel(strategy.direction)}` : ''
   const tail = kind === 'factor_threshold' ? ` · 前 ${strategy.percentile}%` : ''
   return `${strategy.factor ?? '—'}${direction}${tail}`
+}
+
+export function dataSource(metrics: Metrics): string {
+  return metrics.source_label || metrics.source || '旧版本数据'
 }
