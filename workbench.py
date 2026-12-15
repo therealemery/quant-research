@@ -18,6 +18,7 @@ HOST = "127.0.0.1"
 MAX_BYTES = 128 * 1024
 
 ASSETS = {
+    "/chart.js": ("chart.js", "text/javascript"),
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
