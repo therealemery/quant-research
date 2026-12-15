@@ -43,6 +43,22 @@ class WorkbenchTests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_private_configuration_and_factor(self):
+        def post(kind, **payload):
+            code, _, body = self.request("/api/" + kind, json.dumps(payload), **self.write)
+            self.assertEqual(code, 200)
+            self.assertNotIn("private-key", body)
+            return json.loads(body)
+
+        self.assertFalse(post("settings")["configured"])
+        config = post("configure", base="https://example.org/v1", model="test", key="private-key")
+        with patch("quantlab.assistant.chat", return_value="OK"):
+            self.assertTrue(post("ping", revision=config["revision"])["ok"])
+        self.assertFalse(post("forget")["configured"])
+        with patch("quantlab.factor_view.overview", return_value={"available": False}):
+            self.assertFalse(post("factor")["available"])
+        self.desk.action.assert_not_called()
+
     def test_only_three_assets_and_state(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         for path, kind in [("/", "text/html"), ("/style.css", "text/css"), ("/app.js", "javascript")]:
