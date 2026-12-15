@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import research
 from quantlab import board, t0_rule
 from quantlab.final import final_review
+from quantlab.paper import PaperBook
 from quantlab.permits import ReviewVault
 from quantlab.snapshots import Partition, canonical, digest
 
@@ -59,3 +60,61 @@ def review(folder: Path, candidate: dict) -> dict:
     except PermissionError:
         again = "denied"
     return {"vault": vault, "verdict": verdict, "second_attempt": again}
+
+
+def trade(folder: Path, candidate: dict, vault: ReviewVault) -> dict:
+    """Paper operator: day-end settlement through a repeated event, a pause and a restart."""
+    paper = Path(folder) / "paper"
+    try:
+        PaperBook.start(paper / "live.sqlite3", candidate=candidate, vault=vault, venue="live")
+        live = "allowed"
+    except PermissionError:
+        live = "denied"
+    book = PaperBook.start(paper / "book.sqlite3", candidate=candidate, vault=vault)
+    ignored = 0
+    for number, row in enumerate(feed()):
+        if number == 5:
+            book.pause("pilot pause")
+        if number == 8:
+            book = PaperBook(book.path)
+            book.resume("pilot resume")
+        book.submit(f"pilot-{row['day']}", row)
+        if number == 2:
+            ignored += not book.submit(f"pilot-{row['day']}", row)
+        book.settle()
+    return book.status() | {"duplicates_ignored": ignored, "replayed_days": book.verify(), "live_venue": live}
+
+
+def run(folder: Path) -> dict:
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.iterdir()):
+        raise ValueError("The pilot needs an empty directory. Permits and verdicts are never reissued.")
+    developed = develop(folder)
+    candidate = developed["candidate"]
+    reviewed = review(folder, candidate)
+    paper = trade(folder, candidate, reviewed["vault"])
+    (folder / "board.html").write_text(board.render(folder / "research" / "ledger.sqlite3"), encoding="utf-8")
+    result = reviewed["verdict"]["result"]
+    held = ("days", "fills", "net_fen", "stressed_net_fen", "restoration_rate", "overnight_days")
+    return {"synthetic": True, "cycle": developed["cycle"],
+            "candidate": {k: candidate[k] for k in ("spec_id", "trial", "candidate_sha256")},
+            "final_review": {"verdict": reviewed["verdict"]["verdict"], "second_attempt": reviewed["second_attempt"],
+                             "holdout": {k: result[k] for k in held} | {
+                                 k: result["decision"]["statistics"][k] for k in ("t_stat", "dsr")},
+                             "vault_events": [e["event"] for e in reviewed["vault"].events()]},
+            "paper": paper}
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2:
+        sys.exit("Usage: pilot.py [empty directory]")
+    try:
+        if len(sys.argv) == 2:
+            report = run(Path(sys.argv[1]))
+        else:
+            with TemporaryDirectory() as scratch:
+                report = run(Path(scratch))
+    except (ValueError, OSError) as exc:
+        sys.exit(str(exc))
+    print(json.dumps(report, ensure_ascii=False))
