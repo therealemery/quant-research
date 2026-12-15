@@ -39,7 +39,7 @@ class ApiTests(unittest.TestCase):
         return response.json()["run"]
 
     def test_health_overview_static_and_spa(self):
-        self.assertEqual(self.client.get("/api/health").json(), {"status": "ok", "version": "1.4.0"})
+        self.assertEqual(self.client.get("/api/health").json(), {"status": "ok", "version": "1.5.0"})
         overview = self.client.get("/api/overview").json()
         self.assertEqual(overview["data"]["source"], "synthetic")
         self.assertEqual(overview["data"]["symbols"], 6)
